@@ -50,6 +50,11 @@ class SyncResult {
 
   bool get interrupted => interruptedBy != null;
 
+  /// A rodada falou com o servidor do começo ao fim: não foi interrompida e a
+  /// baixada não deu erro. Itens recusados na fila não contam aqui; eles têm
+  /// a própria contagem na outbox.
+  bool get reachedServer => !interrupted && pullError == null;
+
   SyncResult operator +(SyncResult other) => SyncResult(
         sent: sent + other.sent,
         failed: failed + other.failed,
@@ -67,6 +72,21 @@ class SyncResult {
   String toString() => 'SyncResult(sent: $sent, failed: $failed, '
       'skipped: $skipped, interrupted: $interrupted, pulled: $pulled'
       '${pullError == null ? '' : ', pullError: $pullError'})';
+}
+
+/// O que o indicador de sync (B21) precisa saber do serviço.
+class SyncProgress {
+  const SyncProgress({this.running = false, this.last, this.lastSuccessAt});
+
+  /// Há uma rodada em andamento.
+  final bool running;
+
+  /// Resultado da última rodada concluída. Nulo antes da primeira.
+  final SyncResult? last;
+
+  /// Quando terminou a última rodada que chegou ao servidor
+  /// ([SyncResult.reachedServer]). Hora do aparelho; só para exibir.
+  final DateTime? lastSuccessAt;
 }
 
 /// Processador da outbox: envia ao Supabase, na ordem em que foram criadas,
@@ -111,8 +131,31 @@ class SyncService {
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _retryTimer;
   DateTime? _retryAt;
+  SyncProgress _progress = const SyncProgress();
+  final _progressChanges = StreamController<SyncProgress>.broadcast();
 
   bool get isRunning => _running != null;
+
+  SyncProgress get progress => _progress;
+
+  /// O estado atual e cada mudança dele: rodada começando ou terminando.
+  Stream<SyncProgress> watchProgress() {
+    StreamSubscription<SyncProgress>? changes;
+    late final StreamController<SyncProgress> controller;
+    controller = StreamController<SyncProgress>(
+      onListen: () {
+        controller.add(_progress);
+        changes = _progressChanges.stream.listen(controller.add);
+      },
+      onCancel: () => changes?.cancel(),
+    );
+    return controller.stream;
+  }
+
+  void _setProgress(SyncProgress progress) {
+    _progress = progress;
+    _progressChanges.add(progress);
+  }
 
   /// Liga os gatilhos automáticos: sessão disponível (abrir o app já logado,
   /// login), novo item na fila e a hora de tentar de novo um item falho. O
@@ -151,10 +194,26 @@ class SyncService {
     final SyncResult result;
     final future = _runUntilSettled();
     _running = future;
+    _setProgress(
+      SyncProgress(
+        running: true,
+        last: _progress.last,
+        lastSuccessAt: _progress.lastSuccessAt,
+      ),
+    );
+    SyncResult? finished;
     try {
-      result = await future;
+      result = finished = await future;
     } finally {
       _running = null;
+      _setProgress(
+        SyncProgress(
+          last: finished ?? _progress.last,
+          lastSuccessAt: finished != null && finished.reachedServer
+              ? _clock()
+              : _progress.lastSuccessAt,
+        ),
+      );
     }
     // Pedido que chegou depois da última volta, mas antes de a trava ser
     // liberada: atende agora para o item não ficar parado até o próximo
