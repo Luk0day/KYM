@@ -10,17 +10,20 @@ import '../controllers/stores_controller.dart';
 import '../utils/stores_messages.dart';
 import '../widgets/store_filter_chips.dart';
 import '../widgets/store_tile.dart';
-import '../widgets/sync_status_pill.dart';
 
 class StoresPage extends StatefulWidget {
   const StoresPage({
     super.key,
     required this.controller,
     required this.onStoreSelected,
+    this.syncIndicator,
   });
 
   final StoresController controller;
   final ValueChanged<StoreSummary> onStoreSelected;
+
+  /// Indicador global de sincronização (B21), no topo à direita.
+  final Widget? syncIndicator;
 
   @override
   State<StoresPage> createState() => _StoresPageState();
@@ -112,12 +115,9 @@ class _StoresPageState extends State<StoresPage> {
               ],
             ),
           ),
-          // Sem sincronização concluída, a tela não afirma que está em dia.
-          if (_controller.syncIndicator != SyncIndicator.unknown) ...[
+          if (widget.syncIndicator case final indicator?) ...[
             const SizedBox(width: 12),
-            Flexible(
-              child: SyncStatusPill(indicator: _controller.syncIndicator),
-            ),
+            Flexible(child: indicator),
           ],
         ],
       ),
