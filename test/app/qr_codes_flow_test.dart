@@ -70,6 +70,8 @@ void main() {
       tester.widget<KymQrCard>(find.byType(KymQrCard).first).content,
       'kym:1:S:00000000-0000-4000-8000-0000000001a1',
     );
+    // O equipamento mostra o número de série embaixo do nome.
+    expect(find.text('SN-2026-0001'), findsOneWidget);
 
     await tester.tap(
       find.descendant(
