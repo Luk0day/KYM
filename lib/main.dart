@@ -42,6 +42,7 @@ Future<void> main() async {
         databaseFactory: () => database,
         syncService: syncService,
         recoveryStoreFactory: SecureKeyValueStore.new,
+        showGoogleSignIn: Env.showGoogleSignIn,
       ),
       child: const KymApp(),
     ),
