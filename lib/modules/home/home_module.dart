@@ -20,7 +20,12 @@ import '../equipment/presenter/pages/equipment_detail_page.dart';
 import '../stores/presenter/controllers/store_detail_controller.dart';
 import '../stores/presenter/controllers/stores_controller.dart';
 import '../stores/presenter/pages/store_detail_page.dart';
+import '../scanner/scanner_routes.dart';
 import '../stores/presenter/pages/stores_page.dart';
+import '../visits/domain/usecases/visit_usecases.dart';
+import '../visits/presenter/controllers/current_visit_controller.dart';
+import '../visits/presenter/controllers/store_visit_controller.dart';
+import '../visits/presenter/pages/store_visit_page.dart';
 import 'home_routes.dart';
 import 'presenter/pages/shell_page.dart';
 import 'presenter/pages/tab_placeholder_page.dart';
@@ -46,6 +51,13 @@ class HomeModule extends Module {
   static String? _authGuard(RouteState state) =>
       _currentRole() == null ? AuthRoutes.login : null;
 
+  /// Check-in e check-out são só do técnico.
+  static String? _visitGuard(RouteState state) {
+    final role = _currentRole();
+    if (role == null) return AuthRoutes.login;
+    return role.canCheckIn ? null : _initialRoute(role);
+  }
+
   static String? _shellGuard(RouteState state) {
     final role = _currentRole();
     if (role == null) return AuthRoutes.login;
@@ -70,17 +82,61 @@ class HomeModule extends Module {
             )
             ..addChangeNotifier<EquipmentListController>(
               EquipmentListController.new,
+            )
+            ..addChangeNotifier<CurrentVisitController>(
+              (WatchCurrentVisit watch) => CurrentVisitController(
+                watch,
+                technicianId: (_currentRole()?.canCheckIn ?? false)
+                    ? inject<SessionController>().user?.id
+                    : null,
+              ),
             );
         },
-        child: (context, state) => StoreDetailPage(
-          storeId: state.params['id']!,
-          controller: context.read<StoreDetailController>(),
-          equipmentController: context.read<EquipmentListController>(),
-          canCheckIn: _currentRole()?.canCheckIn ?? false,
-          onBack: () => context.pop(),
-          onEquipmentSelected: (equipment) =>
-              context.pushNamed(HomeRoutes.equipamento(equipment.id)),
-        ),
+        child: (context, state) {
+          final storeId = state.params['id']!;
+          return StoreDetailPage(
+            storeId: storeId,
+            controller: context.read<StoreDetailController>(),
+            equipmentController: context.read<EquipmentListController>(),
+            visitController: context.read<CurrentVisitController>(),
+            canCheckIn: _currentRole()?.canCheckIn ?? false,
+            onBack: () => context.pop(),
+            onEquipmentSelected: (equipment) =>
+                context.pushNamed(HomeRoutes.equipamento(equipment.id)),
+            // O check-in exige ler o QR da loja (prova de presença).
+            onCheckIn: () => context.pushNamed(ScannerRoutes.root),
+            onCheckOut: () => context.pushNamed(HomeRoutes.visita(storeId)),
+          );
+        },
+      )
+      // Check-in e check-out (B33), aberto pela leitura do QR da loja.
+      ..route(
+        HomeRoutes.visitaPath,
+        guards: [_visitGuard],
+        provide: (scoped) {
+          scoped.addChangeNotifier<StoreVisitController>(
+            (ResolveStoreVisit resolve, CheckIn checkIn, CheckOut checkOut) {
+              final user = _currentUser();
+              return StoreVisitController(
+                resolve,
+                checkIn,
+                checkOut,
+                technicianId: user.id,
+                role: user.role,
+              );
+            },
+          );
+        },
+        child: (context, state) {
+          final storeId = state.params['id']!;
+          return StoreVisitPage(
+            storeId: storeId,
+            controller: context.read<StoreVisitController>(),
+            onDone: () => context.pop(),
+            onOpenStore: () =>
+                context.popAndPushNamed(HomeRoutes.loja(storeId)),
+          );
+        },
       )
       // Detalhe do equipamento (B28): qualquer perfil logado; a lista da loja
       // e o leitor de QR (B32) chegam aqui pelo id.

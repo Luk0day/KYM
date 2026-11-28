@@ -19,10 +19,10 @@ void main() {
     );
   });
 
-  test('check-in abre o detalhe da loja enquanto a B33 não existe', () {
+  test('QR da loja do técnico abre o check-in/check-out (B33)', () {
     expect(
       qrDestinationRoute(const StoreVisitDestination('s1')),
-      HomeRoutes.loja('s1'),
+      HomeRoutes.visita('s1'),
     );
   });
 
