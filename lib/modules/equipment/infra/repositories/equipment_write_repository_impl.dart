@@ -88,7 +88,11 @@ class EquipmentWriteRepositoryImpl implements EquipmentWriteRepository {
       )..where((e) => e.id.equals(id))).write(
         local.EquipmentsCompanion(
           name: Value(draft.name),
-          category: Value(draft.category?.code),
+          // Sem categoria escolhida, fica a atual: um texto antigo fora da
+          // lista fechada não se perde ao editar outro campo.
+          category: draft.category == null
+              ? const Value.absent()
+              : Value(draft.category!.code),
           brand: Value(draft.brand),
           model: Value(draft.model),
           serialNumber: Value(draft.serialNumber),
@@ -104,7 +108,8 @@ class EquipmentWriteRepositoryImpl implements EquipmentWriteRepository {
         userId: actorId,
         // A loja não muda na edição. O store_id vai junto para a fila esperar
         // a loja, se ela ainda não tiver subido.
-        payload: {'store_id': current.storeId, ..._fields(draft)},
+        payload: {'store_id': current.storeId, ..._fields(draft)}
+          ..removeWhere((k, v) => k == 'category' && v == null),
       );
     });
 

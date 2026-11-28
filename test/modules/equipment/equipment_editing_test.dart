@@ -262,6 +262,28 @@ void main() {
       },
     );
 
+    test('editar sem escolher categoria mantém o texto antigo', () async {
+      await db.equipmentsDao.upsert(
+        local.EquipmentsCompanion.insert(
+          id: 'e-antigo',
+          storeId: 's1',
+          name: 'Bomba',
+          qrToken: 'qr-antigo',
+          category: const Value('Hidráulica'),
+        ),
+      );
+
+      final updated = await repository.update(
+        'e-antigo',
+        const EquipmentDraft(storeId: 's1', name: 'Bomba 2'),
+        actorId: 'g',
+      );
+
+      expect(updated.category, 'Hidráulica');
+      final payload = payloadOf((await db.outboxDao.listPending()).single);
+      expect(payload.containsKey('category'), isFalse);
+    });
+
     test('editar equipamento inexistente falha sem enfileirar', () async {
       await expectLater(
         repository.update(

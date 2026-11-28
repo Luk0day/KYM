@@ -136,25 +136,23 @@ void main() {
       expect(ids(controller), ['s2', 's1']);
     });
 
-    test(
-      'busca, abas e limpar filtram em memória, sem reassinar o banco',
-      () async {
-        final controller = build()..load();
-        addTearDown(controller.dispose);
-        await pumpEventQueue();
+    test('busca, abas e limpar filtram em memória, sem reassinar o banco', (
+    ) async {
+      final controller = build()..load();
+      addTearDown(controller.dispose);
+      await pumpEventQueue();
 
-        controller
-          ..selectKind(StoreFilterKind.preventivas)
-          ..setQuery('pao');
-        await waitDebounce();
-        expect(ids(controller), ['s1']);
+      controller
+        ..selectKind(StoreFilterKind.preventivas)
+        ..setQuery('pao');
+      await waitDebounce();
+      expect(ids(controller), ['s1']);
 
-        controller.clearAll();
-        expect(ids(controller), ['s2', 's1']);
+      controller.clearAll();
+      expect(ids(controller), ['s2', 's1']);
 
-        expect(repository.subscriptions, 1);
-      },
-    );
+      expect(repository.subscriptions, 1);
+    });
 
     test('escolher a aba já ativa não notifica', () async {
       final controller = build()..load();
