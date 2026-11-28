@@ -11,10 +11,7 @@ void main() {
   /// As lojas ativas do exemplo, já na ordem que o `WatchStores` entrega.
   final visible = [sampleStores[1], sampleStores[0]];
 
-  List<String> idsFor(
-    StoreFilter filter, [
-    List<StoreSummary>? stores,
-  ]) {
+  List<String> idsFor(StoreFilter filter, [List<StoreSummary>? stores]) {
     return filterStores(
       stores ?? visible,
       filter,

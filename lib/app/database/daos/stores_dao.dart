@@ -27,4 +27,13 @@ class StoresDao extends DatabaseAccessor<AppDatabase> with _$StoresDaoMixin {
 
   Stream<Store?> watchById(String id) =>
       (select(stores)..where((s) => s.id.equals(id))).watchSingleOrNull();
+
+  /// Se outra loja (que não [exceptId]) já usa [code], sem diferenciar
+  /// maiúsculas.
+  Future<bool> isCodeTaken(String code, {String? exceptId}) async {
+    final query = select(stores)
+      ..where((s) => s.code.lower().equals(code.toLowerCase()));
+    if (exceptId != null) query.where((s) => s.id.equals(exceptId).not());
+    return (await (query..limit(1)).get()).isNotEmpty;
+  }
 }

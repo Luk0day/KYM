@@ -15,6 +15,7 @@ import '../modules/orders/infra/repositories/order_repository_impl.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
+import '../modules/stores/infra/datasources/store_assignment_remote_datasource.dart';
 import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
 import 'database/app_database.dart';
@@ -37,6 +38,7 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
+    this.storeAssignmentDataSourceFactory,
   }) : databaseFactory = databaseFactory ?? AppDatabase.new;
 
   final AuthDataSource Function() authDataSourceFactory;
@@ -52,6 +54,11 @@ class AppModule extends Module {
 
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Leitura online das atribuições de loja (B29). Nula nos testes e no modo
+  /// fake, que usam as contas de teste.
+  final StoreAssignmentRemoteDataSource Function()?
+      storeAssignmentDataSourceFactory;
 
   @override
   void register(ModularContext c) {
@@ -86,7 +93,11 @@ class AppModule extends Module {
       ..module(AgendaModule(clock: agendaClock))
       ..module(HomeModule())
       ..module(EquipmentModule())
-      ..module(StoresModule())
+      ..module(
+        StoresModule(
+          assignmentDataSourceFactory: storeAssignmentDataSourceFactory,
+        ),
+      )
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
 }

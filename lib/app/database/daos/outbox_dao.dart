@@ -48,6 +48,17 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         ..orderBy(_creationOrder))
       .get();
 
+  /// Itens de [entity] que ainda não chegaram ao servidor, na ordem da fila.
+  /// Serve para mostrar o que já foi feito offline e só não subiu ainda.
+  Future<List<OutboxEntry>> listUnsent(OutboxEntity entity) => (select(outbox)
+        ..where(
+          (o) =>
+              o.entity.equalsValue(entity) &
+              o.status.isIn(_unsent.map((s) => s.name)),
+        )
+        ..orderBy(_creationOrder))
+      .get();
+
   /// Itens que podem ser enviados: pendentes e falhos que ainda têm
   /// tentativas, na ordem em que foram criados. A espera entre tentativas é
   /// decidida por quem processa a fila.

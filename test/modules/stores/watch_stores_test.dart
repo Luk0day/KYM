@@ -57,9 +57,9 @@ void main() {
     });
 
     test('lista vazia continua vazia', () async {
-      final stores = await WatchStores(
-        FakeStoreListRepository(),
-      ).call(role: UserRole.gestor).first;
+      final stores = await WatchStores(FakeStoreListRepository())
+          .call(role: UserRole.gestor)
+          .first;
 
       expect(stores, isEmpty);
     });
@@ -89,9 +89,8 @@ void main() {
   group('banco local', () {
     test('reemite quando os dados mudam', () async {
       final emissions = <List<String>>[];
-      final subscription = watchStores(role: UserRole.tecnico).listen(
-        (stores) => emissions.add(stores.map((s) => s.id).toList()),
-      );
+      final subscription = watchStores(role: UserRole.tecnico)
+          .listen((stores) => emissions.add(stores.map((s) => s.id).toList()));
       await pumpEventQueue();
 
       repository.emit(const [StoreSummary(id: 'x', name: 'Nova loja')]);
