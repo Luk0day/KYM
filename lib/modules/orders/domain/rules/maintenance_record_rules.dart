@@ -54,11 +54,19 @@ abstract final class MaintenanceRecordRules {
   /// de ao menos uma foto. A assinatura vem depois do botão (B39).
   ///
   /// TODO(B40): mover para `OrderCompletionRules` quando a conclusão existir.
+  ///
+  /// [currentNotes] é o texto que está no campo, ainda não salvo no rascunho.
   static List<CompletionRequirement> missingForCompletion(
-    MaintenanceRecord record,
-  ) => [
-    if (!record.checklistComplete && !record.hasNotes)
-      CompletionRequirement.checklistOrNotes,
-    if (record.photoCount == 0) CompletionRequirement.photo,
-  ];
+    MaintenanceRecord record, {
+    String? currentNotes,
+  }) {
+    final hasNotes = currentNotes == null
+        ? record.hasNotes
+        : currentNotes.trim().isNotEmpty;
+    return [
+      if (!record.checklistComplete && !hasNotes)
+        CompletionRequirement.checklistOrNotes,
+      if (record.photoCount == 0) CompletionRequirement.photo,
+    ];
+  }
 }

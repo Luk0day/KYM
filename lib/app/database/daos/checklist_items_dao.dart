@@ -15,9 +15,8 @@ class ChecklistItemsDao extends DatabaseAccessor<AppDatabase>
   Future<void> upsert(Insertable<ChecklistItem> item) =>
       into(checklistItems).insertOnConflictUpdate(item);
 
-  Future<ChecklistItem?> findById(String id) => (select(
-    checklistItems,
-  )..where((c) => c.id.equals(id))).getSingleOrNull();
+  Future<ChecklistItem?> findById(String id) =>
+      (select(checklistItems)..where((c) => c.id.equals(id))).getSingleOrNull();
 
   /// Itens da ordem na ordem do modelo.
   Stream<List<ChecklistItem>> watchByOrder(String orderId) =>

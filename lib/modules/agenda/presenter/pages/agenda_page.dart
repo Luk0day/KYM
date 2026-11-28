@@ -5,6 +5,8 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../shared/presenter/navigation/tab_reselect.dart';
 import '../../../../shared/presenter/widgets/kym_button.dart';
+import '../../../orders/domain/entities/agenda_item.dart';
+import '../../../orders/domain/entities/maintenance_order.dart';
 import '../../domain/entities/agenda_filter.dart';
 import '../controllers/agenda_controller.dart';
 import '../utils/agenda_dates.dart';
@@ -12,7 +14,11 @@ import '../widgets/agenda_cards.dart';
 import '../widgets/agenda_filters.dart';
 
 class AgendaPage extends StatefulWidget {
-  const AgendaPage({super.key});
+  const AgendaPage({super.key, this.onOrderSelected});
+
+  /// Abre o registro de manutenção da ordem (B36). Nulo: os cartões não
+  /// abrem nada e o botão de próxima vistoria some (perfis sem registro).
+  final ValueChanged<AgendaItem>? onOrderSelected;
 
   @override
   State<AgendaPage> createState() => _AgendaPageState();
@@ -118,6 +124,7 @@ class _AgendaPageState extends State<AgendaPage> {
             ),
             const SizedBox(height: 16),
             AgendaGreetingCard(name: name, summary: _controller.summary),
+            ..._buildNextVisit(),
           ],
         ),
       ),
@@ -150,6 +157,28 @@ class _AgendaPageState extends State<AgendaPage> {
         ],
         selected: filter.period,
         onSelected: _onPeriod,
+      ),
+    ];
+  }
+
+  List<Widget> _buildNextVisit() {
+    final open = widget.onOrderSelected;
+    final next = _controller.nextVisit;
+    if (open == null || next == null) return const [];
+    final running = next.order.status == OrderStatus.emAndamento;
+    return [
+      const SizedBox(height: 12),
+      KymButton(
+        label: running ? 'Continuar vistoria' : 'Iniciar próxima vistoria',
+        leading: const Icon(Icons.play_arrow_rounded, size: 22),
+        onPressed: () => open(next),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        '${next.equipmentName} · ${next.storeName}',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: AppTextStyles.metadata,
       ),
     ];
   }
@@ -199,7 +228,13 @@ class _AgendaPageState extends State<AgendaPage> {
                 for (final section in sections) ...[
                   AgendaSectionHeader(section: section, today: today),
                   for (final item in section.items)
-                    AgendaOrderCard(item: item, today: today),
+                    AgendaOrderCard(
+                      item: item,
+                      today: today,
+                      onTap: widget.onOrderSelected == null
+                          ? null
+                          : () => widget.onOrderSelected!(item),
+                    ),
                 ],
               ],
             ),

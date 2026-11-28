@@ -189,10 +189,18 @@ class AgendaSectionHeader extends StatelessWidget {
 }
 
 class AgendaOrderCard extends StatelessWidget {
-  const AgendaOrderCard({super.key, required this.item, required this.today});
+  const AgendaOrderCard({
+    super.key,
+    required this.item,
+    required this.today,
+    this.onTap,
+  });
 
   final AgendaItem item;
   final DateTime today;
+
+  /// Abre o registro da ordem (B36). Nulo: o cartão só informa.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -214,84 +222,92 @@ class AgendaOrderCard extends StatelessWidget {
     final description = order.description?.trim() ?? '';
 
     return MergeSemantics(
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        // Material (e não Container) para o toque aparecer no cartão.
+        child: Material(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppTheme.radius),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AgendaInitialsTile(
-                    text: item.equipmentName,
-                    warm: corrective || situation == OrderSituation.atrasada,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radius),
+            side: const BorderSide(color: AppColors.border),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AgendaInitialsTile(
+                        text: item.equipmentName,
+                        warm:
+                            corrective || situation == OrderSituation.atrasada,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.equipmentName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.cardTitle,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${item.storeName} · $when',
+                              style: AppTextStyles.metadata,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.3,
+                        child: KymChip(label: typeLabel, tone: typeTone),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.equipmentName,
+                ),
+                const Divider(height: 1, thickness: 1, color: AppColors.border),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Row(
+                    children: [
+                      if (description.isNotEmpty) ...[
+                        const Icon(
+                          Icons.notes_rounded,
+                          size: 16,
+                          color: AppColors.textSecondary,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          description,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.cardTitle,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${item.storeName} · $when',
                           style: AppTextStyles.metadata,
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        situationLabel,
+                        style: AppTextStyles.statusLabel.copyWith(
+                          color: situationColor,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.3,
-                    child: KymChip(label: typeLabel, tone: typeTone),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const Divider(height: 1, thickness: 1, color: AppColors.border),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Row(
-                children: [
-                  if (description.isNotEmpty) ...[
-                    const Icon(
-                      Icons.notes_rounded,
-                      size: 16,
-                      color: AppColors.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  Expanded(
-                    child: Text(
-                      description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.metadata,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    situationLabel,
-                    style: AppTextStyles.statusLabel.copyWith(
-                      color: situationColor,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -31,6 +31,7 @@ class EquipmentDetailPage extends StatefulWidget {
     required this.onBack,
     this.currentUserId,
     this.clock = DateTime.now,
+    this.onRegisterMaintenance,
   });
 
   final String equipmentId;
@@ -41,6 +42,9 @@ class EquipmentDetailPage extends StatefulWidget {
 
   /// Relógio injetável, para "Hoje" e "Amanhã" nos testes.
   final DateTime Function() clock;
+
+  /// Abre o registro da ordem (B36). Nulo deixa o botão desabilitado.
+  final ValueChanged<String>? onRegisterMaintenance;
 
   @override
   State<EquipmentDetailPage> createState() => _EquipmentDetailPageState();
@@ -82,6 +86,7 @@ class _EquipmentDetailPageState extends State<EquipmentDetailPage> {
                     detail: detail,
                     role: widget.role,
                     currentUserId: widget.currentUserId,
+                    onRegisterMaintenance: widget.onRegisterMaintenance,
                   ),
               ],
             );
@@ -469,22 +474,26 @@ class _TimelineItem extends StatelessWidget {
 }
 
 /// Ações por perfil (B15), fixas no rodapé como no Figma. Ficam desabilitadas
-/// até as telas de destino existirem: B34 (chamado), B36 (registro), B29
-/// (edição) e B47 (QR Code).
+/// até as telas de destino existirem: B34 (chamado), B29 (edição) e B47
+/// (QR Code). O registro (B36) abre pelo [onRegisterMaintenance].
 class _Actions extends StatelessWidget {
   const _Actions({
     required this.detail,
     required this.role,
     required this.currentUserId,
+    this.onRegisterMaintenance,
   });
 
   final EquipmentDetail detail;
   final UserRole role;
   final String? currentUserId;
+  final ValueChanged<String>? onRegisterMaintenance;
 
   @override
   Widget build(BuildContext context) {
     final userId = currentUserId;
+    final order = userId == null ? null : detail.openOrderAssignedTo(userId);
+    final register = onRegisterMaintenance;
     final buttons = <Widget>[
       // TODO(B34): abrir o chamado corretivo.
       if (role.canOpenCorrective)
@@ -493,14 +502,11 @@ class _Actions extends StatelessWidget {
           leading: Icon(Icons.error_outline, size: 20),
           onPressed: null,
         ),
-      // TODO(B36): registrar a manutenção da ordem atribuída ao técnico.
-      if (role.canRegisterMaintenance &&
-          userId != null &&
-          detail.hasOpenOrderAssignedTo(userId))
-        const KymButton(
+      if (role.canRegisterMaintenance && order != null)
+        KymButton(
           label: 'Registrar manutenção',
-          leading: Icon(Icons.assignment_turned_in_outlined, size: 20),
-          onPressed: null,
+          leading: const Icon(Icons.assignment_turned_in_outlined, size: 20),
+          onPressed: register == null ? null : () => register(order.id),
         ),
       // TODO(B29): editar o equipamento.
       if (role.canEditEquipment)
