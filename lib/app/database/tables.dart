@@ -84,6 +84,31 @@ class MaintenanceOrders extends Table {
   DateTimeColumn get updatedAt => dateTime().clientDefault(DateTime.now)();
   DateTimeColumn get syncedAt => dateTime().nullable()();
 
+  /// Local (B36): as observações mudaram no rascunho do registro e ainda não
+  /// foram para a outbox. Sobrevive ao app fechado no meio do registro.
+  BoolColumn get notesPendingPush =>
+      boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Itens do checklist da ordem (B36), espelho de `checklist_items`.
+@DataClassName('ChecklistItem')
+@TableIndex(name: 'checklist_order_idx', columns: {#orderId})
+class ChecklistItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get orderId =>
+      text().references(MaintenanceOrders, #id, onDelete: KeyAction.cascade)();
+  TextColumn get description => text()();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  /// Local: marcado ou desmarcado no rascunho e ainda não enfileirado. Cada
+  /// toque grava aqui; a outbox só recebe ao sair da tela ou ao concluir.
+  BoolColumn get pendingPush => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }

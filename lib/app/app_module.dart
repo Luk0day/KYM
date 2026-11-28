@@ -12,12 +12,14 @@ import '../modules/home/home_module.dart';
 import '../modules/home/home_routes.dart';
 import '../modules/orders/domain/repositories/order_repository.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
+import '../modules/orders/orders_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
 import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
 import 'database/app_database.dart';
+import 'database/daos/checklist_items_dao.dart';
 import 'database/daos/equipments_dao.dart';
 import 'database/daos/maintenance_orders_dao.dart';
 import 'database/daos/outbox_dao.dart';
@@ -69,6 +71,9 @@ class AppModule extends Module {
       )
       ..addLazySingleton<PhotosDao>((AppDatabase db) => db.photosDao)
       ..addLazySingleton<OutboxDao>((AppDatabase db) => db.outboxDao)
+      ..addLazySingleton<ChecklistItemsDao>(
+        (AppDatabase db) => db.checklistItemsDao,
+      )
       // Repositórios local-first: as telas leem sempre do Drift.
       ..addLazySingleton<StoreRepository>(StoreRepositoryImpl.new)
       ..addLazySingleton<EquipmentRepository>(EquipmentRepositoryImpl.new)
@@ -86,6 +91,7 @@ class AppModule extends Module {
       ..module(AgendaModule(clock: agendaClock))
       ..module(HomeModule())
       ..module(EquipmentModule())
+      ..module(OrdersModule())
       ..module(StoresModule())
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }

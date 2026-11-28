@@ -20,6 +20,16 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
         ..orderBy([(p) => OrderingTerm.asc(p.takenAt)]))
       .get();
 
+  /// Quantas fotos a ordem tem no aparelho (B36).
+  Stream<int> watchCountByOrder(String orderId) {
+    final count = photos.id.count();
+    return (selectOnly(photos)
+          ..addColumns([count])
+          ..where(photos.orderId.equals(orderId)))
+        .map((row) => row.read(count) ?? 0)
+        .watchSingle();
+  }
+
   Future<List<Photo>> listByUploadStatus(PhotoUploadStatus status) =>
       (select(photos)..where((p) => p.uploadStatus.equalsValue(status))).get();
 

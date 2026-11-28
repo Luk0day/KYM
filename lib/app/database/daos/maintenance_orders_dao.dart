@@ -59,6 +59,27 @@ class MaintenanceOrdersDao extends DatabaseAccessor<AppDatabase>
             ..orderBy([(o) => OrderingTerm.desc(o.createdAt)]))
           .get();
 
+  /// A ordem com o equipamento e a loja (registro de manutenção, B36). Emite
+  /// `null` se a ordem não existe.
+  Stream<AgendaRow?> watchWithPlace(String orderId) {
+    final query = select(maintenanceOrders).join([
+      innerJoin(
+        equipments,
+        equipments.id.equalsExp(maintenanceOrders.equipmentId),
+      ),
+      innerJoin(stores, stores.id.equalsExp(maintenanceOrders.storeId)),
+    ])..where(maintenanceOrders.id.equals(orderId));
+    return query.watchSingleOrNull().map(
+      (row) => row == null
+          ? null
+          : (
+              order: row.readTable(maintenanceOrders),
+              equipment: row.readTable(equipments),
+              store: row.readTable(stores),
+            ),
+    );
+  }
+
   /// Ordens com o equipamento e a loja, para a agenda. Sem as canceladas e,
   /// quando [assignedTo] vier preenchido, só as atribuídas a essa pessoa.
   /// O innerJoin não perde ordens porque as chaves estrangeiras estão ligadas:
