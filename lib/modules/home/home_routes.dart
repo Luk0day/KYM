@@ -13,6 +13,14 @@ abstract final class HomeRoutes {
   static const String equipamentoPath = '/equipamentos/:id';
   static const String registroPath = '/ordens/:id/registro';
 
+  // Cadastro do gestor (B29), por cima da casca.
+  static const String novaLojaPath = '/gestao/lojas/nova';
+  static const String editarLojaPath = '/gestao/lojas/:id/editar';
+  static const String atribuicoesPath = '/gestao/lojas/:id/atribuicoes';
+  static const String novoEquipamentoPath =
+      '/gestao/lojas/:id/equipamentos/novo';
+  static const String editarEquipamentoPath = '/gestao/equipamentos/:id/editar';
+
   static const String painel = '$root$painelPath';
   static const String lojas = '$root$lojasPath';
   static const String agenda = '$root$agendaPath';
@@ -27,6 +35,14 @@ abstract final class HomeRoutes {
 
   /// Registro de manutenção da ordem (B36), por cima da casca.
   static String registro(String orderId) => '$root/ordens/$orderId/registro';
+
+  static const String novaLoja = '$root$novaLojaPath';
+  static String editarLoja(String id) => '$root/gestao/lojas/$id/editar';
+  static String atribuicoes(String id) => '$root/gestao/lojas/$id/atribuicoes';
+  static String novoEquipamento(String storeId) =>
+      '$root/gestao/lojas/$storeId/equipamentos/novo';
+  static String editarEquipamento(String id) =>
+      '$root/gestao/equipamentos/$id/editar';
 
   static String of(AppDestination destination) => switch (destination) {
     AppDestination.painel => painel,
