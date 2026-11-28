@@ -58,6 +58,7 @@ class OutboxMapper {
         OutboxEntity.equipment => 'equipment',
         OutboxEntity.maintenanceOrder => 'maintenance_orders',
         OutboxEntity.photo => 'photos',
+        OutboxEntity.visit => 'visits',
       };
 
   /// `storeId` → `store_id`. Nomes já em `snake_case` ficam como estão.

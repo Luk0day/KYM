@@ -48,7 +48,7 @@ enum PhotoUploadStatus { pending, uploading, uploaded, failed }
 enum OutboxOperation { insert, update, delete }
 
 /// Entidade a que a operação da outbox se refere.
-enum OutboxEntity { store, equipment, maintenanceOrder, photo }
+enum OutboxEntity { store, equipment, maintenanceOrder, photo, visit }
 
 /// Estado do item na fila.
 enum OutboxStatus { pending, processing, failed, done }

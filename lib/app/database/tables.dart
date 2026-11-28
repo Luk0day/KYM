@@ -3,7 +3,7 @@ import 'package:drift/drift.dart';
 import 'enums.dart';
 
 // Tabelas espelho do schema B04 do Supabase (stores, equipment,
-// maintenance_orders, photos) mais a outbox local.
+// maintenance_orders, photos, visits) mais a outbox local.
 //
 // Decisões:
 // - O id é o próprio uuid do servidor (texto). O Supabase aceita id enviado
@@ -108,6 +108,25 @@ class Photos extends Table {
   TextColumn get createdBy => text().nullable()();
   TextColumn get uploadStatus => textEnum<PhotoUploadStatus>()
       .clientDefault(() => PhotoUploadStatus.pending.name)();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Check-in e check-out do técnico na loja (B33). O horário é o do aparelho
+/// no momento da leitura: offline não há outra fonte.
+@DataClassName('Visit')
+@TableIndex(name: 'visits_store_technician_idx', columns: {#storeId, #technicianId})
+class Visits extends Table {
+  TextColumn get id => text()();
+  TextColumn get storeId =>
+      text().references(Stores, #id, onDelete: KeyAction.cascade)();
+  TextColumn get technicianId => text()();
+  DateTimeColumn get checkedInAt => dateTime()();
+
+  /// Nulo enquanto a visita está aberta.
+  DateTimeColumn get checkedOutAt => dateTime().nullable()();
   DateTimeColumn get syncedAt => dateTime().nullable()();
 
   @override

@@ -6,6 +6,7 @@ import 'daos/maintenance_orders_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'daos/photos_dao.dart';
 import 'daos/stores_dao.dart';
+import 'daos/visits_dao.dart';
 import 'enums.dart';
 import 'tables.dart';
 
@@ -14,13 +15,14 @@ export 'enums.dart';
 part 'app_database.g.dart';
 
 @DriftDatabase(
-  tables: [Stores, Equipments, MaintenanceOrders, Photos, Outbox],
+  tables: [Stores, Equipments, MaintenanceOrders, Photos, Visits, Outbox],
   daos: [
     StoresDao,
     EquipmentsDao,
     MaintenanceOrdersDao,
     PhotosDao,
     OutboxDao,
+    VisitsDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -31,7 +33,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -48,6 +50,11 @@ class AppDatabase extends _$AppDatabase {
             // outbox.
             await m.addColumn(outbox, outbox.lastAttemptAt);
             await m.addColumn(outbox, outbox.userId);
+          }
+          if (from < 3) {
+            // B33: visitas (check-in e check-out).
+            await m.createTable(visits);
+            await m.createIndex(visitsStoreTechnicianIdx);
           }
         },
         beforeOpen: (details) async {
