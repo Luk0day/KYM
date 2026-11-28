@@ -4,4 +4,7 @@ abstract final class StorageKeys {
   static const String installationMarker = 'kym.installation.marker';
   static const String passwordRecoveryPending =
       'kym.auth.password_recovery_pending';
+
+  /// Foto em captura (B38), para recuperá-la se o Android encerrar o app.
+  static const String pendingPhotoCapture = 'kym.photos.pending_capture';
 }

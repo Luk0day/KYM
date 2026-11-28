@@ -11,6 +11,8 @@ import '../modules/equipment/infra/repositories/equipment_repository_impl.dart';
 import '../modules/home/home_module.dart';
 import '../modules/home/home_routes.dart';
 import '../modules/orders/domain/repositories/order_repository.dart';
+import '../modules/photos/domain/services/photo_capture_service.dart';
+import '../modules/photos/photos_module.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
 import '../modules/orders/orders_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
@@ -40,6 +42,7 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
+    this.photoCaptureFactory,
     this.storeAssignmentDataSourceFactory,
   }) : databaseFactory = databaseFactory ?? AppDatabase.new;
 
@@ -56,6 +59,9 @@ class AppModule extends Module {
 
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Troca a câmera das fotos do serviço nos testes; em produção fica nulo.
+  final PhotoCaptureService Function()? photoCaptureFactory;
 
   /// Leitura online das atribuições de loja (B29). Nula nos testes e no modo
   /// fake, que usam as contas de teste.
@@ -104,6 +110,7 @@ class AppModule extends Module {
           assignmentDataSourceFactory: storeAssignmentDataSourceFactory,
         ),
       )
+      ..module(PhotosModule(captureFactory: photoCaptureFactory))
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
 }
