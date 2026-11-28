@@ -6,8 +6,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app/app.dart';
 import 'app/app_module.dart';
 import 'app/config/env.dart';
+import 'app/database/app_database.dart';
+import 'app/database/seed/fake_data_seeder.dart';
 import 'app/di/auth_data_source_factory.dart';
 import 'app/di/session_storage_factory.dart';
+import 'app/di/sync_service_factory.dart';
+import 'app/storage/secure_key_value_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,10 +27,27 @@ Future<void> main() async {
     );
   }
 
+  final database = AppDatabase();
+  if (Env.useFakeAuth) {
+    // Sem Supabase: o app roda só com o seed local, sem sincronização.
+    await FakeDataSeeder(database).seedIfEmpty();
+  }
+
+  final syncService = createSyncService(database);
+
   runApp(
     ModularApp(
-      module: AppModule(authDataSourceFactory: createAuthDataSource),
+      module: AppModule(
+        authDataSourceFactory: createAuthDataSource,
+        databaseFactory: () => database,
+        syncService: syncService,
+        recoveryStoreFactory: SecureKeyValueStore.new,
+      ),
       child: const KymApp(),
     ),
   );
+
+  // Envia a fila ao abrir o app (se já houver sessão), ao logar e a cada
+  // operação nova.
+  syncService?.start();
 }

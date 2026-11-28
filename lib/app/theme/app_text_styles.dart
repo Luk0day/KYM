@@ -40,6 +40,22 @@ abstract final class AppTextStyles {
     color: AppColors.textSecondary,
   );
 
+  static const TextStyle caption = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w400,
+    color: AppColors.textSecondary,
+  );
+
+  /// Situação escrita no rodapé dos cards; 14sp em negrito conta como texto
+  /// grande no contraste, o que permite o laranja do Figma sobre o branco.
+  static const TextStyle statusLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    color: AppColors.textSecondary,
+  );
+
   static const TextStyle fieldLabel = TextStyle(
     fontFamily: fontFamily,
     fontSize: 13,
@@ -54,6 +70,22 @@ abstract final class AppTextStyles {
     fontWeight: FontWeight.w700,
     letterSpacing: 0.88,
     color: AppColors.textSecondary,
+  );
+
+  static const TextStyle navLabel = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w400,
+    color: AppColors.textSecondary,
+  );
+
+  static const TextStyle navBadge = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 10,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.4,
+    height: 1,
+    color: AppColors.onAccent,
   );
 
   static const TextStyle highlightNumber = TextStyle(

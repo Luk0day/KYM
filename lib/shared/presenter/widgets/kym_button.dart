@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_colors.dart';
 
-enum KymButtonVariant { primary, secondary, tertiary, destructive }
+enum KymButtonVariant { primary, secondary, tertiary, destructive, soft }
 
 class KymButton extends StatelessWidget {
   const KymButton({
@@ -41,6 +41,15 @@ class KymButton extends StatelessWidget {
           ),
           child: child,
         );
+      case KymButtonVariant.soft:
+        return FilledButton(
+          onPressed: callback,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.overdueBg,
+            foregroundColor: AppColors.accent,
+          ),
+          child: child,
+        );
     }
   }
 
@@ -62,10 +71,7 @@ class KymButton extends StatelessWidget {
     return SizedBox(
       width: 20,
       height: 20,
-      child: CircularProgressIndicator(
-        strokeWidth: 2,
-        color: _spinnerColor,
-      ),
+      child: CircularProgressIndicator(strokeWidth: 2, color: _spinnerColor),
     );
   }
 
@@ -74,6 +80,7 @@ class KymButton extends StatelessWidget {
       case KymButtonVariant.primary:
         return Colors.white;
       case KymButtonVariant.destructive:
+      case KymButtonVariant.soft:
         return AppColors.accent;
       case KymButtonVariant.secondary:
       case KymButtonVariant.tertiary:
