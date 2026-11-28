@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../auth/domain/entities/user_role.dart';
+import '../../domain/entities/qr_resolution.dart';
 import '../../domain/entities/scan_outcome.dart';
 import '../../domain/usecases/open_app_settings.dart';
 import '../../domain/usecases/process_scanned_code.dart';
@@ -11,26 +13,37 @@ enum ScannerStatus {
   /// Um código foi detectado e está sendo tratado; novas leituras são ignoradas.
   processing,
 
-  /// O código foi tratado e a leitura ficou parada.
-  handled,
+  /// O código leva a [ScannerController.destination]; a leitura fica parada
+  /// enquanto a tela troca.
+  redirecting,
 }
 
 class ScannerController extends ChangeNotifier {
-  ScannerController(this._processScannedCode, this._openAppSettings);
+  ScannerController(
+    this._processScannedCode,
+    this._openAppSettings,
+    this._role,
+  );
 
   final ProcessScannedCode _processScannedCode;
   final OpenAppSettings _openAppSettings;
+  final UserRole _role;
 
   ScannerStatus _status = ScannerStatus.scanning;
-  String? _lastCode;
+  QrDestination? _destination;
+  QrRejection? _rejection;
+  String? _rejectedCode;
   bool _failed = false;
   bool _settingsFailed = false;
   bool _disposed = false;
 
   ScannerStatus get status => _status;
 
-  /// Último texto tratado com sucesso.
-  String? get lastCode => _lastCode;
+  /// Para onde ir, quando [status] é [ScannerStatus.redirecting].
+  QrDestination? get destination => _destination;
+
+  /// Por que o último código foi recusado; a leitura continua.
+  QrRejection? get rejection => _rejection;
 
   /// True quando o último código não pôde ser tratado e a leitura voltou.
   bool get lastReadFailed => _failed;
@@ -44,32 +57,33 @@ class ScannerController extends ChangeNotifier {
   Future<void> onDetect(String? rawValue) async {
     if (_status != ScannerStatus.scanning) return;
 
+    // A câmera entrega o mesmo QR várias vezes por segundo: um código já
+    // recusado não vibra nem é tratado de novo enquanto o aviso está na tela.
+    final code = rawValue?.trim();
+    if (code != null && code == _rejectedCode) return;
+
     _status = ScannerStatus.processing;
     _failed = false;
+    _rejection = null;
+    _rejectedCode = null;
     notifyListeners();
 
-    final outcome = await _processScannedCode(rawValue);
+    final outcome = await _processScannedCode(rawValue, _role);
     if (_disposed) return;
 
-    switch (outcome) {
-      case ScanOutcome.handled:
-        _lastCode = rawValue?.trim();
-        _status = ScannerStatus.handled;
-      case ScanOutcome.ignored:
-        _status = ScannerStatus.scanning;
-      case ScanOutcome.failed:
-        _failed = true;
-        _status = ScannerStatus.scanning;
-    }
-    notifyListeners();
-  }
-
-  /// Volta a ler depois de um código tratado.
-  void resume() {
-    if (_status != ScannerStatus.handled) return;
     _status = ScannerStatus.scanning;
-    _lastCode = null;
-    _failed = false;
+    switch (outcome) {
+      case ScanIgnored():
+        break;
+      case ScanFailed():
+        _failed = true;
+      case ScanResolved(resolution: QrRejected(:final reason)):
+        _rejection = reason;
+        _rejectedCode = code;
+      case ScanResolved(resolution: QrResolved(:final destination)):
+        _destination = destination;
+        _status = ScannerStatus.redirecting;
+    }
     notifyListeners();
   }
 
