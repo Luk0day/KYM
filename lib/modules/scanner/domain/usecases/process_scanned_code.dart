@@ -1,18 +1,19 @@
+import '../../../auth/domain/entities/user_role.dart';
 import '../entities/scan_outcome.dart';
 import '../services/scan_feedback.dart';
-import '../services/scanned_code_handler.dart';
+import 'resolve_qr_code.dart';
 
-/// Recebe o texto de um QR Code detectado, avisa o usuário e o entrega ao
-/// tratamento. Nunca lança: o resultado diz se a leitura segue ou não.
+/// Recebe o texto de um QR Code detectado, avisa o usuário e decide o destino.
+/// Nunca lança: o resultado diz se a leitura segue ou não.
 class ProcessScannedCode {
-  ProcessScannedCode(this._feedback, this._handler);
+  ProcessScannedCode(this._feedback, this._resolve);
 
   final ScanFeedback _feedback;
-  final ScannedCodeHandler _handler;
+  final ResolveQrCode _resolve;
 
-  Future<ScanOutcome> call(String? rawValue) async {
+  Future<ScanOutcome> call(String? rawValue, UserRole role) async {
     final code = rawValue?.trim();
-    if (code == null || code.isEmpty) return ScanOutcome.ignored;
+    if (code == null || code.isEmpty) return const ScanIgnored();
 
     // Aparelho sem vibração não pode impedir o tratamento do código.
     try {
@@ -20,10 +21,9 @@ class ProcessScannedCode {
     } catch (_) {}
 
     try {
-      await _handler.handle(code);
-      return ScanOutcome.handled;
+      return ScanResolved(await _resolve(code, role));
     } catch (_) {
-      return ScanOutcome.failed;
+      return const ScanFailed();
     }
   }
 }
