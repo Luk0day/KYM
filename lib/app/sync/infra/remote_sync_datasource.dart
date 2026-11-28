@@ -18,6 +18,7 @@ class RemoteOperation {
     required this.table,
     required this.id,
     required this.data,
+    this.keyColumns = const ['id'],
   });
 
   final RemoteOperationKind kind;
@@ -30,6 +31,16 @@ class RemoteOperation {
 
   /// Colunas em `snake_case`, com os valores já no formato do Postgres.
   final Map<String, Object?> data;
+
+  /// Colunas que identificam a linha no servidor. Quase todas as tabelas usam
+  /// `id`; `store_assignments` usa a chave composta `store_id` + `user_id`.
+  final List<String> keyColumns;
+
+  /// Valores da chave da linha, tirados de [data] (o `id` cai para [id]).
+  Map<String, Object> get key => {
+        for (final column in keyColumns)
+          column: data[column] ?? (column == 'id' ? id : ''),
+      };
 
   @override
   String toString() => 'RemoteOperation(${kind.name} $table/$id)';

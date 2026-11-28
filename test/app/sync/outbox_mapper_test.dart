@@ -33,6 +33,10 @@ void main() {
         'maintenance_orders',
       );
       expect(OutboxMapper.tableFor(OutboxEntity.photo), 'photos');
+      expect(
+        OutboxMapper.tableFor(OutboxEntity.storeAssignment),
+        'store_assignments',
+      );
     });
 
     test('mapeia cada operação', () {
@@ -65,6 +69,42 @@ void main() {
       expect(op.data, {'id': 'p1', 'order_id': 'o1', 'storage_path': 'a.jpg'});
       expect(mapper.referencedIds(op), ['o1']);
       expect(op.toString(), 'RemoteOperation(insert photos/p1)');
+    });
+
+    test('atribuição de loja usa a chave composta, sem id', () {
+      final op = mapper.toRemote(
+        _entry(
+          entity: OutboxEntity.storeAssignment,
+          entityId: 's1:u1',
+          payload: '{"storeId":"s1","userId":"u1"}',
+        ),
+      );
+
+      expect(op.table, 'store_assignments');
+      expect(op.keyColumns, ['store_id', 'user_id']);
+      expect(op.data, {'store_id': 's1', 'user_id': 'u1'});
+      expect(op.key, {'store_id': 's1', 'user_id': 'u1'});
+      // Espera a loja criada offline chegar ao servidor.
+      expect(mapper.referencedIds(op), ['s1']);
+    });
+
+    test('atribuição sem a chave composta lança FormatException', () {
+      expect(
+        () => mapper.toRemote(
+          _entry(
+            entity: OutboxEntity.storeAssignment,
+            entityId: 's1:u1',
+            payload: '{"storeId":"s1"}',
+          ),
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('as demais entidades usam o id como chave', () {
+      final op = mapper.toRemote(_entry(entity: OutboxEntity.store));
+      expect(op.keyColumns, ['id']);
+      expect(op.key, {'id': 'o1'});
     });
 
     test('payload que não é objeto lança FormatException', () {
