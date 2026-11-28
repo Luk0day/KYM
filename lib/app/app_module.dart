@@ -17,6 +17,10 @@ import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
 import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
+import '../modules/visits/domain/repositories/visit_repository.dart';
+import '../modules/visits/domain/services/visit_clock.dart';
+import '../modules/visits/infra/repositories/visit_repository_impl.dart';
+import '../modules/visits/visits_module.dart';
 import 'database/app_database.dart';
 import 'database/daos/equipments_dao.dart';
 import 'database/daos/maintenance_orders_dao.dart';
@@ -37,6 +41,7 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
+    this.visitClock = const VisitClock(),
   }) : databaseFactory = databaseFactory ?? AppDatabase.new;
 
   final AuthDataSource Function() authDataSourceFactory;
@@ -52,6 +57,9 @@ class AppModule extends Module {
 
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Hora do check-in e do check-out; os testes fixam.
+  final VisitClock visitClock;
 
   @override
   void register(ModularContext c) {
@@ -72,6 +80,10 @@ class AppModule extends Module {
       // Repositórios local-first: as telas leem sempre do Drift.
       ..addLazySingleton<StoreRepository>(StoreRepositoryImpl.new)
       ..addLazySingleton<EquipmentRepository>(EquipmentRepositoryImpl.new)
+      ..addLazySingleton<VisitRepository>(
+        (AppDatabase db) =>
+            VisitRepositoryImpl(db, idGenerator: () => const Uuid().v4()),
+      )
       ..addLazySingleton<OrderRepository>(
         (AppDatabase db) =>
             OrderRepositoryImpl(db, idGenerator: () => const Uuid().v4()),
@@ -87,6 +99,7 @@ class AppModule extends Module {
       ..module(HomeModule())
       ..module(EquipmentModule())
       ..module(StoresModule())
+      ..module(VisitsModule(clock: visitClock))
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
 }
