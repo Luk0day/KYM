@@ -43,7 +43,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -66,6 +66,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 4) {
             // B22: avisos de alterações descartadas por conflito.
             await m.createTable(syncConflicts);
+          }
+          if (from < 5) {
+            // B23: novas tentativas do envio do arquivo da foto.
+            await m.addColumn(photos, photos.uploadAttempts);
+            await m.addColumn(photos, photos.uploadError);
+            await m.addColumn(photos, photos.lastUploadAt);
           }
         },
         beforeOpen: (details) async {

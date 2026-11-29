@@ -114,6 +114,16 @@ class Photos extends Table {
   TextColumn get createdBy => text().nullable()();
   TextColumn get uploadStatus => textEnum<PhotoUploadStatus>()
       .clientDefault(() => PhotoUploadStatus.pending.name)();
+
+  /// Envios do arquivo que falharam (B23). Segue a mesma espera crescente da
+  /// outbox (`RetryPolicy`).
+  IntColumn get uploadAttempts => integer().withDefault(const Constant(0))();
+
+  /// Último erro do envio do arquivo, para o diagnóstico.
+  TextColumn get uploadError => text().nullable()();
+
+  /// Última tentativa de envio do arquivo (sucesso ou falha).
+  DateTimeColumn get lastUploadAt => dateTime().nullable()();
   DateTimeColumn get syncedAt => dateTime().nullable()();
 
   @override
