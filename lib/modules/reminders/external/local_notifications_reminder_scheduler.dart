@@ -1,0 +1,207 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest_10y.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
+import '../domain/entities/reminder.dart';
+import '../domain/services/reminder_scheduler.dart';
+
+/// Lembretes com o `flutter_local_notifications` (B49).
+///
+/// Os alarmes são inexatos (`inexactAllowWhileIdle`): o Android pode atrasar
+/// alguns minutos, mas o app não precisa da permissão `SCHEDULE_EXACT_ALARM`.
+/// O receiver de boot do plugin (no `AndroidManifest.xml`) reagenda depois de
+/// reiniciar o aparelho.
+class LocalNotificationsReminderScheduler implements ReminderNotifications {
+  LocalNotificationsReminderScheduler({
+    FlutterLocalNotificationsPlugin? plugin,
+    TargetPlatform? platform,
+    this.timeZone = 'America/Recife',
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+       _platform = platform ?? defaultTargetPlatform;
+
+  /// Ícone monocromático em `android/app/src/main/res/drawable`.
+  static const String androidIcon = 'ic_stat_kym';
+  static const String channelId = 'kym_reminders';
+  static const String channelName = 'Lembretes de manutenção';
+
+  final FlutterLocalNotificationsPlugin _plugin;
+  final TargetPlatform _platform;
+  final String timeZone;
+
+  final _opened = StreamController<ReminderTarget>.broadcast();
+  Future<void>? _ready;
+  late tz.Location _location;
+  bool _launchTaken = false;
+
+  static const _details = NotificationDetails(
+    android: AndroidNotificationDetails(
+      channelId,
+      channelName,
+      channelDescription:
+          'Avisos de manutenções próximas e de ordens atrasadas.',
+      icon: androidIcon,
+      importance: Importance.high,
+      priority: Priority.high,
+    ),
+    iOS: DarwinNotificationDetails(),
+  );
+
+  Future<void> _init() => _ready ??= _initialize().catchError((Object error) {
+    // Deixa tentar de novo na próxima chamada.
+    _ready = null;
+    throw error;
+  });
+
+  Future<void> _initialize() async {
+    tzdata.initializeTimeZones();
+    _location = tz.getLocation(timeZone);
+    await _plugin.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings(androidIcon),
+        // A permissão é pedida pelo app, depois da explicação.
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestSoundPermission: false,
+          requestBadgePermission: false,
+        ),
+      ),
+      onDidReceiveNotificationResponse: _onResponse,
+    );
+  }
+
+  void _onResponse(NotificationResponse response) {
+    final target = ReminderPayload.decode(response.payload);
+    if (target != null) _opened.add(target);
+  }
+
+  @override
+  Stream<ReminderTarget> get opened => _opened.stream;
+
+  @override
+  Future<void> replaceAll(List<Reminder> reminders) async {
+    await _init();
+    final keep = {for (final r in reminders) r.id, ReminderIds.test};
+    final pending = await _plugin.pendingNotificationRequests();
+    for (final request in pending) {
+      if (!keep.contains(request.id)) await _plugin.cancel(id: request.id);
+    }
+    for (final reminder in reminders) {
+      await _schedule(reminder);
+    }
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    await _init();
+    await _plugin.cancelAll();
+  }
+
+  @override
+  Future<void> scheduleTest(Reminder reminder) async {
+    await _init();
+    await _schedule(reminder);
+  }
+
+  Future<void> _schedule(Reminder reminder) => _plugin.zonedSchedule(
+    id: reminder.id,
+    title: reminder.title,
+    body: reminder.body,
+    scheduledDate: toZoned(reminder.at),
+    notificationDetails: _details,
+    androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    payload: ReminderPayload.encode(reminder.target),
+  );
+
+  /// O horário do lembrete no fuso do app. Precisa de `_init()` antes.
+  @visibleForTesting
+  tz.TZDateTime toZoned(DateTime at) => tz.TZDateTime(
+    _location,
+    at.year,
+    at.month,
+    at.day,
+    at.hour,
+    at.minute,
+    at.second,
+  );
+
+  @override
+  Future<ReminderTarget?> takeLaunchTarget() async {
+    if (_launchTaken) return null;
+    _launchTaken = true;
+    await _init();
+    final details = await _plugin.getNotificationAppLaunchDetails();
+    if (details == null || !details.didNotificationLaunchApp) return null;
+    return ReminderPayload.decode(details.notificationResponse?.payload);
+  }
+
+  @override
+  Future<bool> isGranted() async {
+    await _init();
+    switch (_platform) {
+      case TargetPlatform.android:
+        return await _android?.areNotificationsEnabled() ?? true;
+      case TargetPlatform.iOS:
+        final options = await _ios?.checkPermissions();
+        return options?.isEnabled ?? true;
+      default:
+        return true;
+    }
+  }
+
+  @override
+  Future<bool> request() async {
+    await _init();
+    switch (_platform) {
+      case TargetPlatform.android:
+        return await _android?.requestNotificationsPermission() ?? false;
+      case TargetPlatform.iOS:
+        return await _ios?.requestPermissions(alert: true, sound: true) ??
+            false;
+      default:
+        return true;
+    }
+  }
+
+  AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
+
+  IOSFlutterLocalNotificationsPlugin? get _ios => _plugin
+      .resolvePlatformSpecificImplementation<
+        IOSFlutterLocalNotificationsPlugin
+      >();
+
+  Future<void> dispose() => _opened.close();
+}
+
+/// Texto guardado na notificação para saber o que abrir no toque.
+abstract final class ReminderPayload {
+  static const String _order = 'order';
+  static const String _overdue = 'overdue';
+
+  static String encode(ReminderTarget target) => switch (target) {
+    OrderReminderTarget(:final orderId, :final equipmentId) =>
+      '$_order|$orderId|$equipmentId',
+    OverdueOrdersTarget() => _overdue,
+  };
+
+  /// Nulo se o texto não for de um lembrete conhecido.
+  static ReminderTarget? decode(String? payload) {
+    if (payload == null) return null;
+    if (payload == _overdue) return const OverdueOrdersTarget();
+    final parts = payload.split('|');
+    if (parts.length == 3 &&
+        parts[0] == _order &&
+        parts[1].isNotEmpty &&
+        parts[2].isNotEmpty) {
+      return OrderReminderTarget(orderId: parts[1], equipmentId: parts[2]);
+    }
+    developer.log('payload desconhecido: $payload', name: 'kym.reminders');
+    return null;
+  }
+}

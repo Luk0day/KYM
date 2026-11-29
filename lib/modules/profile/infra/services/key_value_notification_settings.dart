@@ -22,4 +22,13 @@ class KeyValueNotificationSettings implements NotificationSettings {
 
   @override
   Future<void> setEnabled(bool enabled) => _store.write(_key, '$enabled');
+
+  /// A permissão do sistema é do aparelho, não do usuário: a marca também.
+  @override
+  Future<bool> wasPermissionAsked() async =>
+      await _store.read(StorageKeys.notificationsPermissionAsked) == 'true';
+
+  @override
+  Future<void> markPermissionAsked() =>
+      _store.write(StorageKeys.notificationsPermissionAsked, 'true');
 }

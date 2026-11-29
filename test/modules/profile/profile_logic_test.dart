@@ -82,6 +82,16 @@ class _Settings implements NotificationSettings {
     if (writeError case final e?) throw e;
     value = enabled;
   }
+
+  bool asked = false;
+
+  @override
+  Future<bool> wasPermissionAsked() async => asked;
+
+  @override
+  Future<void> markPermissionAsked() async {
+    asked = true;
+  }
 }
 
 /// Gravações que só terminam quando o teste manda.
