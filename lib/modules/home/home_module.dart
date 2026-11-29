@@ -41,6 +41,9 @@ import '../qr_codes/presenter/controllers/qr_stores_controller.dart';
 import '../qr_codes/presenter/controllers/store_qr_codes_controller.dart';
 import '../qr_codes/presenter/pages/qr_codes_page.dart';
 import '../qr_codes/presenter/pages/store_qr_codes_page.dart';
+import '../reminders/domain/usecases/reminder_usecases.dart';
+import '../reminders/presenter/controllers/reminders_coordinator.dart';
+import '../reminders/presenter/widgets/reminder_permission_dialog.dart';
 import '../scanner/scanner_routes.dart';
 import '../stores/domain/repositories/store_repository.dart';
 import '../stores/domain/usecases/watch_store_code_rejected.dart';
@@ -158,6 +161,22 @@ class HomeModule extends Module {
       return _initialRoute(role);
     }
     return null;
+  }
+
+  /// Na abertura da casca (B49): liga os lembretes, abre o lembrete que
+  /// iniciou o app e, na primeira vez, explica e pede a permissão.
+  static Future<void> _onShellShown(BuildContext context) async {
+    final reminders = inject<RemindersCoordinator>()..start();
+    await reminders.openLaunchTarget();
+    final user = inject<SessionController>().user;
+    if (user == null || !context.mounted) return;
+    final permission = inject<AskReminderPermission>();
+    await askReminderPermissionOnce(
+      context,
+      shouldExplain: () => permission.shouldExplain(user),
+      request: permission.call,
+      decline: permission.decline,
+    );
   }
 
   /// Fecha a visita e mostra os detalhes da loja. Se eles já estão embaixo (o
@@ -452,7 +471,11 @@ class HomeModule extends Module {
       ..route(
         '/',
         guards: [_shellGuard],
-        child: (context, _) => ShellPage(session: inject<SessionController>()),
+        child: (context, _) => ShellPage(
+          session: inject<SessionController>(),
+          reminders: inject<RemindersCoordinator>(),
+          onShown: _onShellShown,
+        ),
         children: (c) => c
           ..route(
             HomeRoutes.painelPath,
@@ -569,6 +592,9 @@ class HomeModule extends Module {
                   syncBeforeSignOut,
                   syncNow,
                   version,
+                  permission: inject<AskReminderPermission>(),
+                  onRemindersChanged: inject<RemindersCoordinator>().refresh,
+                  testReminder: inject<ScheduleTestReminder>(),
                 ),
               );
             },
