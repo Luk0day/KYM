@@ -1,0 +1,434 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart' show Table, TableInfo, Value;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kym/app/database/app_database.dart';
+import 'package:kym/app/database/drift_local_data_cleaner.dart';
+import 'package:kym/app/storage/key_value_store.dart';
+import 'package:kym/app/storage/storage_keys.dart';
+import 'package:kym/app/sync/infra/file_stores.dart';
+import 'package:kym/modules/auth/domain/entities/authenticated_user.dart';
+import 'package:kym/modules/auth/domain/entities/user_role.dart';
+import 'package:kym/modules/auth/domain/services/local_data_cleaner.dart';
+import 'package:kym/modules/auth/domain/usecases/clear_local_data.dart';
+import 'package:kym/modules/auth/domain/usecases/get_current_user.dart';
+import 'package:kym/modules/auth/domain/usecases/sign_out.dart';
+import 'package:kym/modules/auth/infra/datasources/fake_auth_datasource.dart';
+import 'package:kym/modules/auth/infra/repositories/auth_repository_impl.dart';
+import 'package:kym/modules/auth/presenter/controllers/session_controller.dart';
+import 'package:kym/modules/profile/domain/services/app_version_provider.dart';
+import 'package:kym/modules/profile/domain/services/notification_settings.dart';
+import 'package:kym/modules/profile/domain/usecases/notification_preference.dart';
+import 'package:kym/modules/profile/domain/usecases/prepare_sign_out.dart';
+import 'package:kym/modules/profile/domain/usecases/sync_now.dart';
+import 'package:kym/modules/profile/infra/services/key_value_notification_settings.dart';
+import 'package:kym/modules/profile/presenter/controllers/profile_controller.dart';
+import 'package:kym/modules/sync/infra/services/unavailable_sync_gateway.dart';
+
+import '../../support/sync_fakes.dart';
+
+class _Disk implements LocalFileStore {
+  final Set<String> files = {};
+  final List<String> deleted = [];
+  bool fail = false;
+
+  @override
+  Future<Uint8List?> read(String path) async => null;
+
+  @override
+  Future<void> delete(String path) async {
+    if (fail) throw StateError('disco');
+    files.remove(path);
+    deleted.add(path);
+  }
+}
+
+class _Cleaner implements LocalDataCleaner {
+  int calls = 0;
+  Object? error;
+
+  @override
+  Future<void> clearAll() async {
+    calls++;
+    if (error case final e?) throw e;
+  }
+}
+
+class _Settings implements NotificationSettings {
+  bool value = true;
+  Object? readError;
+  Object? writeError;
+
+  @override
+  Future<bool> isEnabled() async {
+    if (readError case final e?) throw e;
+    return value;
+  }
+
+  @override
+  Future<void> setEnabled(bool enabled) async {
+    if (writeError case final e?) throw e;
+    value = enabled;
+  }
+}
+
+class _Version implements AppVersionProvider {
+  _Version([this.error]);
+
+  final Object? error;
+
+  @override
+  Future<String> version() async {
+    if (error case final e?) throw e;
+    return '1.0.0 (1)';
+  }
+}
+
+SessionController _session({
+  ClearLocalData? clear,
+  UserRole role = UserRole.tecnico,
+  String? displayName = 'Maria da Silva',
+  String email = 'maria@kym.test',
+}) {
+  final repository = AuthRepositoryImpl(
+    FakeAuthDataSource(latency: Duration.zero),
+  );
+  return SessionController(
+    GetCurrentUser(repository),
+    SignOut(repository),
+    clearLocalData: clear,
+  )..start(
+      AuthenticatedUser(
+        id: 'u1',
+        email: email,
+        role: role,
+        displayName: displayName,
+      ),
+    );
+}
+
+void main() {
+  group('DriftLocalDataCleaner', () {
+    late AppDatabase db;
+    late _Disk disk;
+
+    setUp(() async {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      disk = _Disk();
+      await db.storesDao.upsert(
+        StoresCompanion.insert(id: 's1', name: 'Loja', qrToken: 'q1'),
+      );
+      await db.equipmentsDao.upsert(
+        EquipmentsCompanion.insert(
+          id: 'e1',
+          storeId: 's1',
+          name: 'Freezer',
+          qrToken: 'q2',
+        ),
+      );
+      await db.maintenanceOrdersDao.upsert(
+        MaintenanceOrdersCompanion.insert(
+          id: 'o1',
+          equipmentId: 'e1',
+          storeId: 's1',
+          type: OrderType.corretiva,
+        ),
+      );
+      for (final (id, local) in [('p1', '/f/p1.jpg'), ('p2', null)]) {
+        await db.photosDao.upsert(
+          PhotosCompanion.insert(
+            id: id,
+            orderId: 'o1',
+            storagePath: 'orders/o1/$id.jpg',
+            localPath: Value(local),
+          ),
+        );
+      }
+      disk.files.add('/f/p1.jpg');
+      await db.outboxDao.enqueue(
+        operation: OutboxOperation.insert,
+        entity: OutboxEntity.photo,
+        entityId: 'p1',
+        payload: {},
+        userId: 'u1',
+      );
+      await db.pullDao.saveCursor('stores', '2026-11-29T10:00:00.000Z');
+      await db.syncConflictsDao.record(
+        entity: OutboxEntity.store,
+        entityId: 's1',
+        reason: 'x',
+        at: DateTime(2026, 11, 29),
+      );
+    });
+
+    tearDown(() => db.close());
+
+    Future<int> rows(TableInfo<Table, dynamic> table) async =>
+        (await db.select(table).get()).length;
+
+    test('apaga todas as tabelas e os arquivos das fotos', () async {
+      await DriftLocalDataCleaner(db, disk).clearAll();
+
+      expect(disk.deleted, ['/f/p1.jpg']);
+      for (final TableInfo<Table, dynamic> table in [
+        db.stores,
+        db.equipments,
+        db.maintenanceOrders,
+        db.photos,
+        db.outbox,
+        db.syncState,
+        db.syncConflicts,
+      ]) {
+        expect(await rows(table), 0, reason: table.actualTableName);
+      }
+    });
+
+    test('arquivo que não apaga não impede a limpeza do banco', () async {
+      disk.fail = true;
+
+      await DriftLocalDataCleaner(db, disk).clearAll();
+
+      expect(await rows(db.photos), 0);
+    });
+  });
+
+  group('SessionController.signOut', () {
+    test('limpa os dados locais depois de sair', () async {
+      final cleaner = _Cleaner();
+      final session = _session(clear: ClearLocalData(cleaner));
+
+      await session.signOut();
+
+      expect(cleaner.calls, 1);
+      expect(session.isAuthenticated, isFalse);
+    });
+
+    test('erro na limpeza não impede a saída', () async {
+      final cleaner = _Cleaner()..error = StateError('banco');
+      final session = _session(clear: ClearLocalData(cleaner));
+
+      await session.signOut();
+
+      expect(session.isAuthenticated, isFalse);
+    });
+  });
+
+  group('preferência de lembretes', () {
+    test('ligada por padrão, guarda o que o usuário escolher', () async {
+      final store = InMemoryKeyValueStore();
+      final settings = KeyValueNotificationSettings(store);
+
+      expect(await GetNotificationsEnabled(settings)(), isTrue);
+
+      await SetNotificationsEnabled(settings)(false);
+      expect(await store.read(StorageKeys.notificationsEnabled), 'false');
+      expect(await GetNotificationsEnabled(settings)(), isFalse);
+    });
+
+    test('erro ao ler conta como ligada', () async {
+      final settings = _Settings()..readError = StateError('x');
+      expect(await GetNotificationsEnabled(settings)(), isTrue);
+    });
+  });
+
+  group('casos de uso de sincronização', () {
+    test('conta, sincroniza antes de sair e sincroniza tudo', () async {
+      final gateway = FakeSyncGateway(pending: 2)..pendingAfterSync = 0;
+      addTearDown(gateway.close);
+
+      expect(await CountUnsentOperations(gateway)(), 2);
+      expect(await SyncBeforeSignOut(gateway)(), 0);
+      await SyncNow(gateway)();
+      expect(gateway.fullSyncCalls, 1);
+    });
+
+    test('modo fake: nada pendente e nada a fazer', () async {
+      const gateway = UnavailableSyncGateway();
+      expect(await CountUnsentOperations(gateway)(), 0);
+      expect(await gateway.watchFailedCount().first, 0);
+      expect(await gateway.watchConflicts().first, isEmpty);
+      expect((await gateway.watchActivity().first).running, isFalse);
+      await gateway.syncNow(full: true);
+      await gateway.retryFailed();
+      await gateway.dismissConflicts();
+    });
+  });
+
+  group('ProfileController', () {
+    late FakeSyncGateway gateway;
+    late _Settings settings;
+    late _Cleaner cleaner;
+
+    setUp(() {
+      gateway = FakeSyncGateway();
+      settings = _Settings();
+      cleaner = _Cleaner();
+    });
+
+    tearDown(() => gateway.close());
+
+    ProfileController build({
+      UserRole role = UserRole.tecnico,
+      String? displayName = 'Maria da Silva',
+      String email = 'maria@kym.test',
+      AppVersionProvider? version,
+    }) {
+      final c = ProfileController(
+        _session(
+          clear: ClearLocalData(cleaner),
+          role: role,
+          displayName: displayName,
+          email: email,
+        ),
+        GetNotificationsEnabled(settings),
+        SetNotificationsEnabled(settings),
+        CountUnsentOperations(gateway),
+        SyncBeforeSignOut(gateway),
+        SyncNow(gateway),
+        version ?? _Version(),
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('carrega a preferência e a versão', () async {
+      settings.value = false;
+      final c = build();
+
+      await c.load();
+
+      expect(c.notificationsLoaded, isTrue);
+      expect(c.notificationsEnabled, isFalse);
+      expect(c.appVersion, '1.0.0 (1)');
+    });
+
+    test('sem versão disponível, segue sem ela', () async {
+      final c = build(version: _Version(StateError('plugin')));
+
+      await c.load();
+
+      expect(c.appVersion, isNull);
+      expect(c.notificationsLoaded, isTrue);
+    });
+
+    test('iniciais do nome ou do e-mail', () {
+      expect(build().initials, 'MS');
+      expect(build(displayName: 'Ana').initials, 'A');
+      expect(
+        build(displayName: null, email: 'joao.pedro@kym.test').initials,
+        'JP',
+      );
+      expect(build(displayName: '  ', email: '@x').initials, '?');
+    });
+
+    test('lembretes só para técnico e gestor', () {
+      expect(build().showsNotifications, isTrue);
+      expect(build(role: UserRole.gestor).showsNotifications, isTrue);
+      expect(build(role: UserRole.lojista).showsNotifications, isFalse);
+    });
+
+    test('switch salva; se falhar, volta e avisa', () async {
+      final c = build();
+      await c.load();
+
+      await c.setNotificationsEnabled(false);
+      expect(settings.value, isFalse);
+      expect(c.notificationsFailed, isFalse);
+
+      settings.writeError = StateError('disco');
+      await c.setNotificationsEnabled(true);
+      expect(c.notificationsEnabled, isFalse);
+      expect(c.notificationsFailed, isTrue);
+    });
+
+    test('sincronizar agora pede a reconciliação completa', () async {
+      final c = build();
+
+      expect(await c.syncNow(), isTrue);
+      expect(gateway.fullSyncCalls, 1);
+      expect(c.isSyncing, isFalse);
+
+      gateway.syncError = StateError('boom');
+      expect(await c.syncNow(), isFalse);
+    });
+
+    test('sem pendências, sai direto e limpa o banco', () async {
+      final c = build();
+
+      expect(await c.requestSignOut(), isA<SignedOut>());
+      expect(cleaner.calls, 1);
+    });
+
+    test('com pendências, pede confirmação e não sai', () async {
+      gateway = FakeSyncGateway(pending: 3);
+      final c = build();
+
+      final outcome = await c.requestSignOut();
+
+      expect(outcome, isA<NeedsConfirmation>());
+      expect((outcome as NeedsConfirmation).pending, 3);
+      expect(cleaner.calls, 0);
+    });
+
+    test('sincronizar e sair: sai se a fila zerar', () async {
+      gateway = FakeSyncGateway(pending: 2)..pendingAfterSync = 0;
+      final c = build();
+
+      expect(await c.syncAndSignOut(), isA<SignedOut>());
+      expect(gateway.syncCalls, 1);
+      expect(cleaner.calls, 1);
+    });
+
+    test('sincronizar e sair: fica se sobrar pendência', () async {
+      gateway = FakeSyncGateway(pending: 2)..pendingAfterSync = 1;
+      final c = build();
+
+      final outcome = await c.syncAndSignOut();
+
+      expect((outcome as NeedsConfirmation).pending, 1);
+      expect(c.isSigningOut, isFalse);
+      expect(cleaner.calls, 0);
+    });
+
+    test('sincronizar e sair com erro: recontagem decide', () async {
+      gateway = FakeSyncGateway(pending: 2)..syncError = StateError('x');
+      final c = build();
+
+      final outcome = await c.syncAndSignOut();
+
+      expect((outcome as NeedsConfirmation).pending, 2);
+    });
+
+    test('sair mesmo assim descarta as pendências', () async {
+      gateway = FakeSyncGateway(pending: 2);
+      final c = build();
+
+      expect(await c.signOutAnyway(), isA<SignedOut>());
+      expect(cleaner.calls, 1);
+    });
+
+    test('sem conseguir contar, pergunta com o número desconhecido', () async {
+      final c = ProfileController(
+        _session(clear: ClearLocalData(cleaner)),
+        GetNotificationsEnabled(settings),
+        SetNotificationsEnabled(settings),
+        CountUnsentOperations(_BrokenGateway()),
+        SyncBeforeSignOut(gateway),
+        SyncNow(gateway),
+        _Version(),
+      );
+      addTearDown(c.dispose);
+
+      final outcome = await c.requestSignOut();
+
+      expect((outcome as NeedsConfirmation).pending, isNull);
+    });
+  });
+}
+
+class _BrokenGateway extends UnavailableSyncGateway {
+  @override
+  Stream<int> watchPendingCount() => Stream.error(StateError('banco'));
+}

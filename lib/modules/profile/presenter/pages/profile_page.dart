@@ -209,6 +209,7 @@ class _UserHeader extends StatelessWidget {
               if (user != null) ...[
                 const SizedBox(height: 8),
                 Semantics(
+                  container: true,
                   label: 'Perfil: ${user.role.label}',
                   child: ExcludeSemantics(
                     child: KymChip(

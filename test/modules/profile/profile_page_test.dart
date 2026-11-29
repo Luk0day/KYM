@@ -1,0 +1,310 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kym/app/storage/key_value_store.dart';
+import 'package:kym/app/theme/app_theme.dart';
+import 'package:kym/modules/auth/domain/entities/authenticated_user.dart';
+import 'package:kym/modules/auth/domain/entities/user_role.dart';
+import 'package:kym/modules/auth/domain/usecases/get_current_user.dart';
+import 'package:kym/modules/auth/domain/usecases/sign_out.dart';
+import 'package:kym/modules/auth/infra/datasources/fake_auth_datasource.dart';
+import 'package:kym/modules/auth/infra/repositories/auth_repository_impl.dart';
+import 'package:kym/modules/auth/presenter/controllers/session_controller.dart';
+import 'package:kym/modules/profile/domain/services/app_version_provider.dart';
+import 'package:kym/modules/profile/domain/usecases/notification_preference.dart';
+import 'package:kym/modules/profile/domain/usecases/prepare_sign_out.dart';
+import 'package:kym/modules/profile/domain/usecases/sync_now.dart';
+import 'package:kym/modules/profile/infra/services/key_value_notification_settings.dart';
+import 'package:kym/modules/profile/presenter/controllers/profile_controller.dart';
+import 'package:kym/modules/profile/presenter/pages/profile_page.dart';
+import 'package:kym/modules/profile/presenter/widgets/sign_out_dialog.dart';
+import 'package:kym/modules/sync/domain/usecases/retry_sync.dart';
+import 'package:kym/modules/sync/domain/usecases/sync_on_reconnect.dart';
+import 'package:kym/modules/sync/domain/usecases/watch_sync_status.dart';
+import 'package:kym/modules/sync/presenter/controllers/sync_status_controller.dart';
+import 'package:kym/modules/sync/presenter/widgets/sync_status_badge.dart';
+
+import '../../support/sync_fakes.dart';
+
+class _Version implements AppVersionProvider {
+  @override
+  Future<String> version() async => '1.0.0 (1)';
+}
+
+void main() {
+  late FakeConnectivityMonitor monitor;
+  late FakeSyncGateway gateway;
+  late InMemoryKeyValueStore prefs;
+  late int signedOut;
+  final now = DateTime(2026, 11, 29, 18);
+
+  setUp(() {
+    monitor = FakeConnectivityMonitor();
+    gateway = FakeSyncGateway();
+    prefs = InMemoryKeyValueStore();
+    signedOut = 0;
+  });
+
+  tearDown(() async {
+    await monitor.close();
+    await gateway.close();
+  });
+
+  SessionController session(UserRole role) {
+    final repository = AuthRepositoryImpl(
+      FakeAuthDataSource(latency: Duration.zero),
+    );
+    return SessionController(GetCurrentUser(repository), SignOut(repository))
+      ..start(
+        AuthenticatedUser(
+          id: 'u1',
+          email: 'maria@kym.test',
+          role: role,
+          displayName: 'Maria da Silva',
+        ),
+      );
+  }
+
+  Future<ProfileController> pump(
+    WidgetTester tester, {
+    UserRole role = UserRole.tecnico,
+    Size size = const Size(390, 844),
+    double textScale = 1,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settings = KeyValueNotificationSettings(prefs);
+    final controller = ProfileController(
+      session(role),
+      GetNotificationsEnabled(settings),
+      SetNotificationsEnabled(settings),
+      CountUnsentOperations(gateway),
+      SyncBeforeSignOut(gateway),
+      SyncNow(gateway),
+      _Version(),
+    );
+    final status = SyncStatusController(
+      WatchSyncStatus(monitor, gateway),
+      SyncOnReconnect(monitor, gateway, delay: Duration.zero),
+      RetrySync(gateway),
+    );
+    addTearDown(controller.dispose);
+    addTearDown(status.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: MediaQuery.withClampedTextScaling(
+          minScaleFactor: textScale,
+          maxScaleFactor: textScale,
+          child: ProfilePage(
+            controller: controller,
+            syncStatus: status,
+            syncIndicator: SyncStatusBadge(controller: status, clock: () => now),
+            onSignedOut: () => signedOut++,
+            clock: () => now,
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+    return controller;
+  }
+
+  Future<void> tapSignOut(WidgetTester tester) async {
+    await tester.scrollUntilVisible(find.text('Sair da conta'), 200);
+    await tester.tap(find.text('Sair da conta'));
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('mostra nome, e-mail, perfil, sincronização e versão', (
+    tester,
+  ) async {
+    await pump(tester);
+
+    expect(find.text('MS'), findsOneWidget);
+    expect(find.text('Maria da Silva'), findsOneWidget);
+    expect(find.text('maria@kym.test'), findsOneWidget);
+    expect(find.text('TÉCNICO'), findsOneWidget);
+    expect(find.text('Sincronização'), findsOneWidget);
+    expect(find.text('Pendentes'), findsOneWidget);
+    expect(find.byType(SyncStatusBadge), findsOneWidget);
+    expect(find.text('Lembretes de manutenção'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Versão 1.0.0 (1)'), 200);
+    expect(find.text('Versão 1.0.0 (1)'), findsOneWidget);
+  });
+
+  testWidgets('lojista não vê os lembretes', (tester) async {
+    await pump(tester, role: UserRole.lojista);
+
+    expect(find.text('LOJISTA'), findsOneWidget);
+    expect(find.text('Lembretes de manutenção'), findsNothing);
+  });
+
+  testWidgets('o switch liga e desliga os lembretes', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.byType(Switch));
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+
+    expect(await prefs.read('kym.prefs.notifications_enabled'), 'false');
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+  });
+
+  testWidgets('sincronizar agora faz a baixada completa', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.text('Sincronizar agora'));
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+
+    expect(gateway.fullSyncCalls, 1);
+    expect(find.text(syncNowErrorMessage), findsNothing);
+  });
+
+  testWidgets('erro ao sincronizar agora avisa', (tester) async {
+    gateway.syncError = StateError('boom');
+    await pump(tester);
+
+    await tester.tap(find.text('Sincronizar agora'));
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+
+    expect(find.text(syncNowErrorMessage), findsOneWidget);
+  });
+
+  group('sair', () {
+    testWidgets('sem pendências sai direto', (tester) async {
+      await pump(tester);
+
+      await tapSignOut(tester);
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(signedOut, 1);
+    });
+
+    testWidgets('com pendências mostra o aviso com o número', (tester) async {
+      gateway = FakeSyncGateway(pending: 3);
+      await pump(tester);
+
+      await tapSignOut(tester);
+
+      expect(find.text('Sair com pendências?'), findsOneWidget);
+      expect(find.text(pendingWarning(3)), findsOneWidget);
+      expect(signedOut, 0);
+    });
+
+    testWidgets('cancelar fica no perfil', (tester) async {
+      gateway = FakeSyncGateway(pending: 1);
+      await pump(tester);
+      await tapSignOut(tester);
+
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(signedOut, 0);
+    });
+
+    testWidgets('sair mesmo assim sai', (tester) async {
+      gateway = FakeSyncGateway(pending: 1);
+      await pump(tester);
+      await tapSignOut(tester);
+
+      await tester.tap(find.text('Sair mesmo assim'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(signedOut, 1);
+    });
+
+    testWidgets('sincronizar e sair: sai quando a fila zera', (tester) async {
+      gateway = FakeSyncGateway(pending: 2)..pendingAfterSync = 0;
+      await pump(tester);
+      await tapSignOut(tester);
+
+      await tester.tap(find.text('Sincronizar e sair'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(signedOut, 1);
+    });
+
+    testWidgets('sincronizar e sair: avisa o que sobrou e fica', (
+      tester,
+    ) async {
+      gateway = FakeSyncGateway(pending: 2)..pendingAfterSync = 1;
+      await pump(tester);
+      await tapSignOut(tester);
+
+      await tester.tap(find.text('Sincronizar e sair'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(find.text(stillPendingMessage(1)), findsOneWidget);
+      expect(signedOut, 0);
+    });
+  });
+
+  test('textos do aviso', () {
+    expect(pendingWarning(1), startsWith('Há 1 operação que ainda não foi'));
+    expect(pendingWarning(null), startsWith('Há operações que ainda não'));
+    expect(stillPendingMessage(2), contains('2 operações'));
+    expect(stillPendingMessage(null), startsWith('Ainda há operações'));
+  });
+
+  group('acessibilidade e layout', () {
+    testWidgets('atende às guidelines de toque, rótulo e contraste', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester);
+
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      handle.dispose();
+    });
+
+    testWidgets('o diálogo também atende às guidelines', (tester) async {
+      final handle = tester.ensureSemantics();
+      gateway = FakeSyncGateway(pending: 2);
+      await pump(tester);
+      await tapSignOut(tester);
+
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      handle.dispose();
+    });
+
+    testWidgets('o perfil é lido como um rótulo só', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester);
+
+      expect(find.bySemanticsLabel('Perfil: Técnico'), findsOneWidget);
+      handle.dispose();
+    });
+
+    for (final (name, size, scale) in [
+      ('tela pequena', const Size(320, 568), 1.0),
+      ('paisagem', const Size(844, 390), 1.0),
+      ('fonte em 200%', const Size(390, 844), 2.0),
+    ]) {
+      testWidgets('$name não estoura', (tester) async {
+        gateway = FakeSyncGateway(pending: 12);
+        await pump(tester, size: size, textScale: scale);
+        expect(tester.takeException(), isNull);
+
+        await tapSignOut(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('Sair com pendências?'), findsOneWidget);
+      });
+    }
+  });
+}
