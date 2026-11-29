@@ -27,6 +27,7 @@ QR Code, checklist, fotos, assinatura e comprovante em PDF — tudo funcionando 
 - [Telas](#telas)
 - [Tecnologias](#tecnologias)
 - [Arquitetura](#arquitetura)
+- [Sincronização e conflitos](#sincronização-e-conflitos)
 - [Formato do QR Code](#formato-do-qr-code)
 - [Como executar](#como-executar)
 - [iOS](#ios)
@@ -160,6 +161,21 @@ lib/
 supabase/migrations/        # schema inicial: tabelas e políticas RLS
 test/                       # testes de unidade e de widget
 ```
+
+## Sincronização e conflitos
+
+O app funciona offline: cada alteração é gravada primeiro no banco local (Drift) e entra numa fila (outbox). Com rede, o `SyncService` envia a fila na ordem em que foi criada e depois baixa do Supabase só o que mudou desde a última vez (pelo `updated_at` do servidor). O selo de sincronização no topo das telas mostra se há pendências, falhas ou avisos.
+
+Quando o mesmo registro é alterado em dois aparelhos antes de sincronizar, vale esta regra:
+
+1. **Último a gravar vence**, considerando o registro inteiro e o `updated_at` do servidor.
+2. **Ordem concluída ou cancelada é final.** Só o gestor altera uma ordem `concluida` ou `cancelada`. Para os outros perfis, o banco recusa a alteração (trigger `guard_closed_order`, erro `KY409`). O app trata essa recusa como conflito: descarta a alteração local, baixa a versão do servidor e avisa o usuário. Não tenta de novo.
+3. **O trabalho de campo não se perde.** Checklist, fotos, assinatura e visitas são só inserções de quem está na loja, sem edição concorrente. Numa ordem cancelada pelo gestor enquanto o técnico trabalhava offline, esses registros sobem normalmente, mas a ordem continua cancelada.
+4. **Pendência local protege o registro.** Enquanto houver item na fila para um registro, a baixada não sobrescreve a versão local.
+
+O aviso aparece no selo ("1 alteração descartada") e, ao tocar nele, o resumo lista o que foi descartado (por exemplo, "A ordem de Freezer · Loja Centro foi alterada por outra pessoa") até o usuário tocar em **Entendi**.
+
+Mesclar campo a campo e escolher manualmente entre versões ficam fora do escopo: a regra do registro inteiro pode descartar um campo alterado por outra pessoa, o que é aceitável para o tamanho do projeto.
 
 ## Formato do QR Code
 
