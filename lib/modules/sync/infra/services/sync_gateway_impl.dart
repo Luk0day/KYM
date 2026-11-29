@@ -47,7 +47,7 @@ class SyncGatewayImpl implements SyncGateway {
       _service.watchProgress().map(toActivity);
 
   @override
-  Future<void> syncNow() => _service.sync();
+  Future<void> syncNow({bool full = false}) => _service.sync(fullPull: full);
 
   @override
   Future<void> retryFailed() async {

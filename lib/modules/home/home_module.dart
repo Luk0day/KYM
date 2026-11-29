@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
-import '../../shared/presenter/widgets/kym_button.dart';
 import '../agenda/domain/usecases/build_agenda.dart';
 import '../agenda/domain/usecases/watch_agenda.dart';
 import '../agenda/presenter/controllers/agenda_controller.dart';
@@ -17,6 +16,12 @@ import '../auth/presenter/utils/user_role_label.dart';
 import '../equipment/presenter/controllers/equipment_detail_controller.dart';
 import '../equipment/presenter/controllers/equipment_list_controller.dart';
 import '../equipment/presenter/pages/equipment_detail_page.dart';
+import '../profile/domain/services/app_version_provider.dart';
+import '../profile/domain/usecases/notification_preference.dart';
+import '../profile/domain/usecases/prepare_sign_out.dart';
+import '../profile/domain/usecases/sync_now.dart';
+import '../profile/presenter/controllers/profile_controller.dart';
+import '../profile/presenter/pages/profile_page.dart';
 import '../stores/presenter/controllers/store_detail_controller.dart';
 import '../stores/presenter/controllers/stores_controller.dart';
 import '../stores/presenter/pages/store_detail_page.dart';
@@ -174,21 +179,32 @@ class HomeModule extends Module {
           ..route(
             HomeRoutes.perfilPath,
             guards: [_guard(AppDestination.perfil)],
-            child: (context, _) => TabPlaceholderPage(
-              title: 'Perfil',
-              subtitle: 'Configurações operacionais e conta',
-              action: _syncBadge(),
-              children: [
-                KymButton(
-                  label: 'Sair da conta',
-                  variant: KymButtonVariant.soft,
-                  leading: const Icon(Icons.logout_rounded, size: 20),
-                  onPressed: () async {
-                    await inject<SessionController>().signOut();
-                    if (context.mounted) context.navigate(AuthRoutes.login);
-                  },
+            // O controller vive só enquanto a aba estiver aberta.
+            provide: (scoped) {
+              scoped.addChangeNotifier<ProfileController>(
+                (
+                  GetNotificationsEnabled getNotifications,
+                  SetNotificationsEnabled setNotifications,
+                  CountUnsentOperations countUnsent,
+                  SyncBeforeSignOut syncBeforeSignOut,
+                  SyncNow syncNow,
+                  AppVersionProvider version,
+                ) => ProfileController(
+                  inject<SessionController>(),
+                  getNotifications,
+                  setNotifications,
+                  countUnsent,
+                  syncBeforeSignOut,
+                  syncNow,
+                  version,
                 ),
-              ],
+              );
+            },
+            child: (context, _) => ProfilePage(
+              controller: context.read<ProfileController>(),
+              syncStatus: inject<SyncStatusController>(),
+              syncIndicator: _syncBadge(),
+              onSignedOut: () => context.navigate(AuthRoutes.login),
             ),
           ),
       );

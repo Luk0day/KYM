@@ -25,15 +25,25 @@ import '../modules/sync/domain/usecases/sync_on_reconnect.dart';
 import '../modules/sync/domain/usecases/watch_sync_status.dart';
 import '../modules/sync/external/connectivity_plus_monitor.dart';
 import '../modules/sync/infra/services/sync_gateway_impl.dart';
+import '../modules/sync/infra/services/unavailable_sync_gateway.dart';
+import '../modules/profile/domain/services/app_version_provider.dart';
+import '../modules/profile/domain/services/notification_settings.dart';
+import '../modules/profile/domain/usecases/notification_preference.dart';
+import '../modules/profile/domain/usecases/prepare_sign_out.dart';
+import '../modules/profile/domain/usecases/sync_now.dart';
+import '../modules/profile/external/package_info_version_provider.dart';
+import '../modules/profile/infra/services/key_value_notification_settings.dart';
 import '../modules/sync/presenter/controllers/sync_status_controller.dart';
 import 'database/app_database.dart';
 import 'database/daos/equipments_dao.dart';
+import 'database/drift_local_data_cleaner.dart';
 import 'database/daos/maintenance_orders_dao.dart';
 import 'database/daos/outbox_dao.dart';
 import 'database/daos/photos_dao.dart';
 import 'database/daos/stores_dao.dart';
 import 'database/daos/sync_conflicts_dao.dart';
 import 'storage/key_value_store.dart';
+import 'sync/external/io_local_file_store.dart';
 import 'sync/sync_service.dart';
 
 /// As fábricas são injetadas para que testes e o modo fake troquem o Supabase
@@ -48,8 +58,12 @@ class AppModule extends Module {
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
     this.showGoogleSignIn = true,
+    KeyValueStore Function()? preferencesStoreFactory,
+    this.appVersionProvider = const PackageInfoVersionProvider(),
     ConnectivityMonitor Function()? connectivityMonitorFactory,
   })  : databaseFactory = databaseFactory ?? AppDatabase.new,
+        preferencesStoreFactory =
+            preferencesStoreFactory ?? InMemoryKeyValueStore.new,
         connectivityMonitorFactory =
             connectivityMonitorFactory ?? ConnectivityPlusMonitor.new;
 
@@ -72,6 +86,13 @@ class AppModule extends Module {
 
   /// Monitor de rede do indicador de sync (B21); os testes usam um falso.
   final ConnectivityMonitor Function() connectivityMonitorFactory;
+
+  /// Preferências do aparelho (lembretes, B16). Sem ela, ficam na memória
+  /// (testes).
+  final KeyValueStore Function() preferencesStoreFactory;
+
+  /// Versão do app no rodapé do perfil (B16).
+  final AppVersionProvider appVersionProvider;
 
   @override
   void register(ModularContext c) {
@@ -110,8 +131,11 @@ class AppModule extends Module {
               ),
         );
     } else {
-      // Modo fake: sem sincronização, o indicador fica neutro.
-      c.addLazySingleton<SyncStatusController>(
+      // Modo fake: sem sincronização, o indicador fica neutro e não há
+      // pendências.
+      c
+        ..addInstance<SyncGateway>(const UnavailableSyncGateway())
+        ..addLazySingleton<SyncStatusController>(
         SyncStatusController.unavailable,
       );
     }
@@ -130,6 +154,16 @@ class AppModule extends Module {
       ..addLazySingleton<SyncConflictsDao>(
         (AppDatabase db) => db.syncConflictsDao,
       )
+      // Perfil (B16).
+      ..addLazySingleton<NotificationSettings>(
+        () => KeyValueNotificationSettings(preferencesStoreFactory()),
+      )
+      ..addInstance<AppVersionProvider>(appVersionProvider)
+      ..addLazySingleton<GetNotificationsEnabled>(GetNotificationsEnabled.new)
+      ..addLazySingleton<SetNotificationsEnabled>(SetNotificationsEnabled.new)
+      ..addLazySingleton<CountUnsentOperations>(CountUnsentOperations.new)
+      ..addLazySingleton<SyncBeforeSignOut>(SyncBeforeSignOut.new)
+      ..addLazySingleton<SyncNow>(SyncNow.new)
       // Repositórios local-first: as telas leem sempre do Drift.
       ..addLazySingleton<StoreRepository>(StoreRepositoryImpl.new)
       ..addLazySingleton<EquipmentRepository>(EquipmentRepositoryImpl.new)
@@ -143,6 +177,14 @@ class AppModule extends Module {
           authenticatedRoute: HomeRoutes.root,
           recoveryStoreFactory: recoveryStoreFactory,
           showGoogleSignIn: showGoogleSignIn,
+          // Só com sincronização: no modo fake os dados são o seed local, que
+          // não volta sozinho depois de apagado.
+          localDataCleanerFactory: sync == null
+              ? null
+              : () => DriftLocalDataCleaner(
+                    inject<AppDatabase>(),
+                    const IoLocalFileStore(),
+                  ),
         ),
       )
       ..module(AgendaModule(clock: agendaClock))

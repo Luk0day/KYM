@@ -70,6 +70,10 @@ class FakeSyncGateway implements SyncGateway {
       _conflictChanges.add(_conflicts = value);
 
   int syncCalls = 0;
+  int fullSyncCalls = 0;
+
+  /// Pendências que sobram depois de [syncNow]; nulo deixa como está.
+  int? pendingAfterSync;
   int retryCalls = 0;
 
   /// Lançado por [syncNow], se houver.
@@ -95,9 +99,11 @@ class FakeSyncGateway implements SyncGateway {
       _withCurrent(() => _activity, _activityChanges.stream);
 
   @override
-  Future<void> syncNow() async {
+  Future<void> syncNow({bool full = false}) async {
+    if (full) fullSyncCalls++;
     syncCalls++;
     await syncGate?.future;
+    if (pendingAfterSync case final left?) pending = left;
     final error = syncError;
     if (error != null) throw error;
   }

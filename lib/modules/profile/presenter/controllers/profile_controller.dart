@@ -1,0 +1,216 @@
+import 'dart:developer' as developer;
+
+import 'package:flutter/foundation.dart';
+
+import '../../../auth/domain/entities/authenticated_user.dart';
+import '../../../auth/domain/entities/user_role.dart';
+import '../../../auth/presenter/controllers/session_controller.dart';
+import '../../domain/services/app_version_provider.dart';
+import '../../domain/usecases/notification_preference.dart';
+import '../../domain/usecases/prepare_sign_out.dart';
+import '../../domain/usecases/sync_now.dart';
+
+/// Resultado de um pedido para sair.
+sealed class SignOutOutcome {
+  const SignOutOutcome();
+}
+
+/// Saiu: a tela vai para o login.
+class SignedOut extends SignOutOutcome {
+  const SignedOut();
+}
+
+/// Há operações não enviadas: a tela pergunta antes de sair.
+class NeedsConfirmation extends SignOutOutcome {
+  const NeedsConfirmation(this.pending);
+
+  /// Nulo se não deu para contar.
+  final int? pending;
+}
+
+/// Tela de perfil (B16): dados do usuário, notificações, sincronizar agora e
+/// sair. Vive enquanto a aba estiver aberta.
+class ProfileController extends ChangeNotifier {
+  ProfileController(
+    this._session,
+    this._getNotifications,
+    this._setNotifications,
+    this._countUnsent,
+    this._syncBeforeSignOut,
+    this._syncNow,
+    this._version,
+  );
+
+  final SessionController _session;
+  final GetNotificationsEnabled _getNotifications;
+  final SetNotificationsEnabled _setNotifications;
+  final CountUnsentOperations _countUnsent;
+  final SyncBeforeSignOut _syncBeforeSignOut;
+  final SyncNow _syncNow;
+  final AppVersionProvider _version;
+
+  bool _notificationsEnabled = true;
+  bool _notificationsLoaded = false;
+  bool _notificationsFailed = false;
+  String? _appVersion;
+  bool _syncing = false;
+  bool _signingOut = false;
+  bool _disposed = false;
+
+  AuthenticatedUser? get user => _session.user;
+
+  /// O lojista não recebe lembretes (B49), então não vê o switch.
+  bool get showsNotifications {
+    final role = user?.role;
+    return role == UserRole.tecnico || role == UserRole.gestor;
+  }
+
+  bool get notificationsEnabled => _notificationsEnabled;
+
+  /// A preferência foi lida (até lá o switch fica desabilitado).
+  bool get notificationsLoaded => _notificationsLoaded;
+
+  /// A última mudança do switch não foi salva.
+  bool get notificationsFailed => _notificationsFailed;
+
+  /// Nula até ser lida, ou se não deu para ler.
+  String? get appVersion => _appVersion;
+
+  /// "Sincronizar agora" em andamento.
+  bool get isSyncing => _syncing;
+
+  /// Saída em andamento (inclusive o "Sincronizar e sair").
+  bool get isSigningOut => _signingOut;
+
+  /// Iniciais do nome (ou do e-mail) para o avatar.
+  String get initials {
+    final source = (user?.displayName?.trim().isNotEmpty ?? false)
+        ? user!.displayName!.trim()
+        : (user?.email ?? '').split('@').first;
+    final words = source
+        .split(RegExp(r'[\s._-]+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return '?';
+    final first = words.first[0];
+    final last = words.length > 1 ? words.last[0] : '';
+    return (first + last).toUpperCase();
+  }
+
+  Future<void> load() async {
+    final enabled = await _getNotifications();
+    String? version;
+    try {
+      version = await _version.version();
+    } catch (error) {
+      developer.log('versão do app', name: 'kym.profile', error: error);
+    }
+    if (_disposed) return;
+    _notificationsEnabled = enabled;
+    _notificationsLoaded = true;
+    _appVersion = version;
+    notifyListeners();
+  }
+
+  /// Muda o switch na hora; se não salvar, volta e avisa.
+  Future<void> setNotificationsEnabled(bool enabled) async {
+    final previous = _notificationsEnabled;
+    _notificationsEnabled = enabled;
+    _notificationsFailed = false;
+    notifyListeners();
+    try {
+      await _setNotifications(enabled);
+    } catch (error) {
+      developer.log('preferência de lembretes', name: 'kym.profile', error: error);
+      if (_disposed) return;
+      _notificationsEnabled = previous;
+      _notificationsFailed = true;
+      notifyListeners();
+    }
+  }
+
+  /// "Sincronizar agora". Falta de rede e recusas aparecem no indicador;
+  /// devolve `false` só em erro inesperado.
+  Future<bool> syncNow() async {
+    if (_syncing) return true;
+    _setSyncing(true);
+    try {
+      await _syncNow();
+      return true;
+    } catch (error) {
+      developer.log('sincronizar agora', name: 'kym.profile', error: error);
+      return false;
+    } finally {
+      _setSyncing(false);
+    }
+  }
+
+  /// Toque em "Sair": sem pendências sai direto; com pendências, pede
+  /// confirmação.
+  Future<SignOutOutcome> requestSignOut() async {
+    final pending = await _safeCount();
+    if (pending == null || pending > 0) return NeedsConfirmation(pending);
+    await _signOut();
+    return const SignedOut();
+  }
+
+  /// "Sincronizar e sair": só sai se a fila zerar. Senão, devolve quantas
+  /// operações ficaram.
+  Future<SignOutOutcome> syncAndSignOut() async {
+    _setSigningOut(true);
+    int? remaining;
+    try {
+      remaining = await _syncBeforeSignOut();
+    } catch (error) {
+      developer.log('sincronizar e sair', name: 'kym.profile', error: error);
+      remaining = await _safeCount();
+    }
+    if (remaining == null || remaining > 0) {
+      _setSigningOut(false);
+      return NeedsConfirmation(remaining);
+    }
+    await _signOut();
+    return const SignedOut();
+  }
+
+  /// "Sair mesmo assim": as operações não enviadas são perdidas.
+  Future<SignOutOutcome> signOutAnyway() async {
+    await _signOut();
+    return const SignedOut();
+  }
+
+  Future<int?> _safeCount() async {
+    try {
+      return await _countUnsent();
+    } catch (error) {
+      // Sem como contar: nulo, e a tela pergunta mesmo assim.
+      developer.log('contar pendências', name: 'kym.profile', error: error);
+      return null;
+    }
+  }
+
+  Future<void> _signOut() async {
+    _setSigningOut(true);
+    try {
+      await _session.signOut();
+    } finally {
+      _setSigningOut(false);
+    }
+  }
+
+  void _setSyncing(bool value) {
+    _syncing = value;
+    if (!_disposed) notifyListeners();
+  }
+
+  void _setSigningOut(bool value) {
+    _signingOut = value;
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

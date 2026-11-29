@@ -13,9 +13,11 @@ abstract interface class SyncGateway {
   /// O estado atual do serviço e cada mudança dele.
   Stream<SyncActivity> watchActivity();
 
-  /// Envia a fila e baixa as novidades. Não lança por falta de rede: o
+  /// Envia a fila e baixa as novidades. Com [full], a baixada é a
+  /// reconciliação completa, que também tira o que sumiu do servidor
+  /// ("Sincronizar agora" do perfil, B16). Não lança por falta de rede: o
   /// resultado aparece em [watchActivity].
-  Future<void> syncNow();
+  Future<void> syncNow({bool full = false});
 
   /// Devolve à fila, com as tentativas zeradas, as operações recusadas.
   Future<void> retryFailed();
