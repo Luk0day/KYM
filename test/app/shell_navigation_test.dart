@@ -11,9 +11,14 @@ import 'package:kym/modules/home/home_routes.dart';
 import 'package:kym/modules/home/presenter/pages/shell_page.dart';
 import 'package:kym/modules/scanner/presenter/pages/scanner_page.dart';
 import 'package:kym/modules/scanner/scanner_routes.dart';
+import 'package:kym/modules/stores/presenter/pages/store_detail_page.dart';
 import 'package:kym/modules/sync/presenter/widgets/sync_status_badge.dart';
 import 'package:kym/modules/sync/presenter/widgets/sync_summary_sheet.dart';
 import 'package:kym/shared/presenter/widgets/kym_bottom_nav_bar.dart';
+import 'package:kym/modules/reminders/domain/entities/reminder.dart';
+import 'package:kym/modules/reminders/presenter/widgets/reminder_permission_dialog.dart';
+
+import '../support/reminder_fakes.dart';
 
 /// Como `testWidgets`, mas desmonta o app no fim: ao cancelar os streams da aba
 /// Lojas o Drift agenda um timer, e ele não pode ficar pendente.
@@ -28,6 +33,7 @@ void shellTest(String name, Future<void> Function(WidgetTester tester) body) {
 Future<void> _pumpApp(
   WidgetTester tester, {
   Size size = const Size(390, 844),
+  FakeReminderNotifications? reminders,
   Duration authLatency = Duration.zero,
 }) async {
   tester.view.physicalSize = size;
@@ -43,6 +49,8 @@ Future<void> _pumpApp(
       module: AppModule(
         authDataSourceFactory: () => FakeAuthDataSource(latency: authLatency),
         databaseFactory: () => db,
+        reminderNotificationsFactory:
+            reminders == null ? null : () => reminders,
         // O scanner real não roda em teste: a câmera vira um espaço vazio.
         scannerCameraBuilder: (
           context, {
@@ -83,6 +91,8 @@ void _navigateFromRoot(WidgetTester tester, String path) {
 }
 
 void main() {
+  reminderTests();
+
   group('barra por perfil', () {
     shellTest('técnico: Painel, Lojas, Escanear, Agenda e Perfil', (
       tester,
@@ -352,6 +362,114 @@ void main() {
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
       await expectLater(tester, meetsGuideline(textContrastGuideline));
       handle.dispose();
+    });
+  });
+}
+
+String? _selectedTab(WidgetTester tester) {
+  final bar = tester.widget<KymBottomNavBar>(find.byType(KymBottomNavBar));
+  final index = bar.selectedIndex;
+  return index == null ? null : bar.items[index].label;
+}
+
+void reminderTests() {
+  group('lembretes (B49)', () {
+    shellTest('técnico sem permissão: explica e pede no primeiro acesso', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications()..granted = false;
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'tecnico@kym.test');
+
+      expect(find.text(reminderPermissionExplanation), findsOneWidget);
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+
+      expect(reminders.requestCalls, 1);
+      // Sem ordens no banco, a lista agendada fica vazia.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(reminders.scheduled, isEmpty);
+
+      // Saiu e entrou de novo: não pergunta outra vez.
+      await _signOut(tester);
+      await _signIn(tester, 'tecnico@kym.test');
+      expect(find.text(reminderPermissionExplanation), findsNothing);
+    });
+
+    shellTest('lojista não vê a explicação', (tester) async {
+      final reminders = FakeReminderNotifications()..granted = false;
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'lojista@kym.test');
+
+      expect(find.text(reminderPermissionExplanation), findsNothing);
+      expect(reminders.cancelAllCalls, greaterThan(0));
+    });
+
+    shellTest('o resumo do gestor abre a agenda', (tester) async {
+      final reminders = FakeReminderNotifications()
+        ..launchTarget = const OverdueOrdersTarget()
+        ..launchUserId = 'fake-gestor-id';
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+
+      expect(_selectedTab(tester), 'Agenda');
+
+      await tester.tap(find.text('Painel'));
+      await tester.pumpAndSettle();
+      expect(_selectedTab(tester), 'Painel');
+
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pumpAndSettle();
+      expect(_selectedTab(tester), 'Agenda');
+    });
+
+    shellTest('toque guardado antes de a casca existir abre depois do '
+        'primeiro quadro, sem erro', (tester) async {
+      final reminders = FakeReminderNotifications();
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+      await _signOut(tester);
+
+      // Sem sessão e sem casca: o toque fica guardado.
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pump();
+
+      // A casca nova entrega o toque guardado fora do `initState`.
+      await _signIn(tester, 'gestor@kym.test');
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ShellPage), findsOneWidget);
+      expect(_selectedTab(tester), 'Agenda');
+    });
+
+    shellTest('o resumo fecha a tela aberta por cima antes de ir à agenda', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications();
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+      await tester.tap(find.text('Lojas'));
+      await tester.pumpAndSettle();
+      tester
+          .element(find.byType(ShellPage))
+          .pushNamed(HomeRoutes.loja('s1'))
+          .ignore();
+      await tester.pumpAndSettle();
+      expect(find.byType(StoreDetailPage), findsOneWidget);
+
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StoreDetailPage), findsNothing);
+      expect(_selectedTab(tester), 'Agenda');
     });
   });
 }

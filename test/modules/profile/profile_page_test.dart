@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/storage/key_value_store.dart';
+import 'package:kym/app/storage/storage_keys.dart';
 import 'package:kym/app/theme/app_theme.dart';
 import 'package:kym/modules/auth/domain/entities/authenticated_user.dart';
 import 'package:kym/modules/auth/domain/entities/user_role.dart';
@@ -19,6 +20,7 @@ import 'package:kym/modules/profile/infra/services/key_value_notification_settin
 import 'package:kym/modules/profile/presenter/controllers/profile_controller.dart';
 import 'package:kym/modules/profile/presenter/pages/profile_page.dart';
 import 'package:kym/modules/profile/presenter/widgets/sign_out_dialog.dart';
+import 'package:kym/modules/reminders/domain/usecases/reminder_usecases.dart';
 import 'package:kym/modules/sync/domain/entities/unsent_operations.dart';
 import 'package:kym/modules/sync/domain/usecases/retry_sync.dart';
 import 'package:kym/modules/sync/domain/usecases/sync_on_reconnect.dart';
@@ -26,11 +28,18 @@ import 'package:kym/modules/sync/domain/usecases/watch_sync_status.dart';
 import 'package:kym/modules/sync/presenter/controllers/sync_status_controller.dart';
 import 'package:kym/modules/sync/presenter/widgets/sync_status_badge.dart';
 
+import '../../support/reminder_fakes.dart';
 import '../../support/sync_fakes.dart';
 
 class _Version implements AppVersionProvider {
   @override
   Future<String> version() async => '1.0.0 (1)';
+}
+
+class _FailingWrites extends InMemoryKeyValueStore {
+  @override
+  Future<void> write(String key, String value) async =>
+      throw StateError('disco');
 }
 
 void main() {
@@ -65,6 +74,7 @@ void main() {
   late FakeSyncGateway gateway;
   late InMemoryKeyValueStore prefs;
   late int signedOut;
+  late int refreshes;
   final now = DateTime(2026, 11, 29, 18);
 
   setUp(() {
@@ -72,6 +82,7 @@ void main() {
     gateway = FakeSyncGateway();
     prefs = InMemoryKeyValueStore();
     signedOut = 0;
+    refreshes = 0;
   });
 
   tearDown(() async {
@@ -105,6 +116,8 @@ void main() {
     UserRole role = UserRole.tecnico,
     Size size = const Size(390, 844),
     double textScale = 1,
+    FakeReminderNotifications? reminders,
+    bool permissionAsked = false,
     Widget? syncIndicator,
   }) async {
     tester.view.physicalSize = size;
@@ -113,6 +126,9 @@ void main() {
 
     final settings = KeyValueNotificationSettings(prefs);
     final sessionController = session(role);
+    if (permissionAsked) {
+      await prefs.write(StorageKeys.notificationsPermissionAsked, 'true');
+    }
     final controller = ProfileController(
       sessionController,
       GetNotificationsEnabled(settings),
@@ -121,6 +137,13 @@ void main() {
       SyncBeforeSignOut(gateway, FakeDraftFlusher()),
       SyncNow(gateway),
       _Version(),
+      permission: reminders == null
+          ? null
+          : AskReminderPermission(settings, reminders),
+      onRemindersChanged: reminders == null ? null : () async => refreshes++,
+      testReminder: reminders == null
+          ? null
+          : ScheduleTestReminder(reminders, clock: () => now),
     );
     final status = SyncStatusController(
       WatchSyncStatus(monitor, gateway),
@@ -234,6 +257,129 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(syncNowErrorMessage), findsOneWidget);
+  });
+
+  group('lembretes (B49)', () {
+    testWidgets('permissão negada aparece no switch', (tester) async {
+      final reminders = FakeReminderNotifications()..granted = false;
+      await pump(tester, reminders: reminders, permissionAsked: true);
+
+      expect(find.text(permissionDeniedMessage), findsOneWidget);
+    });
+
+    testWidgets('sem pedido anterior, não mostra permissão negada', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications()..granted = false;
+      await pump(tester, reminders: reminders);
+
+      expect(find.text(permissionDeniedMessage), findsNothing);
+    });
+
+    testWidgets('ao voltar ao app com a permissão liberada, o aviso some', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications()..granted = false;
+      await pump(tester, reminders: reminders, permissionAsked: true);
+      expect(find.text(permissionDeniedMessage), findsOneWidget);
+
+      reminders.granted = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(find.text(permissionDeniedMessage), findsNothing);
+    });
+
+    testWidgets('religar o switch pede a permissão de novo', (tester) async {
+      final reminders = FakeReminderNotifications()..granted = false;
+      await pump(tester, reminders: reminders, permissionAsked: true);
+
+      await tester.tap(find.byType(Switch));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+      expect(find.text(permissionDeniedMessage), findsNothing);
+      expect(reminders.requestCalls, 0);
+
+      await tester.tap(find.byType(Switch));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(reminders.requestCalls, 1);
+      expect(find.text(permissionDeniedMessage), findsNothing);
+      expect(refreshes, 2);
+    });
+
+    testWidgets('continua negada: o aviso volta', (tester) async {
+      final reminders = FakeReminderNotifications()
+        ..granted = false
+        ..grantOnRequest = false;
+      await pump(tester, reminders: reminders, permissionAsked: true);
+
+      await tester.tap(find.byType(Switch));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(Switch));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(find.text(permissionDeniedMessage), findsOneWidget);
+    });
+
+    testWidgets('sem salvar a preferência, reagenda com o valor antigo', (
+      tester,
+    ) async {
+      prefs = _FailingWrites();
+      await pump(tester, reminders: FakeReminderNotifications());
+
+      await tester.tap(find.byType(Switch));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(find.text(notificationsErrorMessage), findsOneWidget);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(refreshes, 1);
+    });
+
+    testWidgets('testar lembrete (debug) agenda e avisa', (tester) async {
+      final reminders = FakeReminderNotifications();
+      await pump(tester, reminders: reminders);
+
+      await tester.scrollUntilVisible(
+        find.text('Testar lembrete em 10 s'),
+        200,
+      );
+      await tester.tap(find.text('Testar lembrete em 10 s'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(reminders.tests, hasLength(1));
+      expect(find.text(testReminderScheduledMessage), findsOneWidget);
+    });
+
+    testWidgets('erro no lembrete de teste avisa', (tester) async {
+      final reminders = FakeReminderNotifications();
+      await pump(tester, reminders: reminders);
+      reminders.error = StateError('plugin');
+
+      await tester.scrollUntilVisible(
+        find.text('Testar lembrete em 10 s'),
+        200,
+      );
+      await tester.tap(find.text('Testar lembrete em 10 s'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(find.text(testReminderErrorMessage), findsOneWidget);
+    });
+
+    testWidgets('sem o agendador (B16), não há botão de teste', (tester) async {
+      await pump(tester);
+      expect(find.text('Testar lembrete em 10 s'), findsNothing);
+    });
   });
 
   testWidgets('durante o sincronizar agora, o sair fica desabilitado', (
