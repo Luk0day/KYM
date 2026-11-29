@@ -319,6 +319,18 @@ void main() {
       }
     });
 
+    test('ordem encerrada (KY409) vira conflito, não falha a repetir', () {
+      final error = classifySyncError(
+        const PostgrestException(
+          message: 'a ordem o1 está concluida',
+          code: 'KY409',
+        ),
+      );
+      expect(error, isA<SyncConflictException>());
+      expect((error as SyncServerException).code, 'KY409');
+      expect(error.toString(), 'Conflito: a ordem o1 está concluida');
+    });
+
     test('mantém o que já é SyncException', () {
       const error = SyncNetworkException('x');
       expect(classifySyncError(error), same(error));
