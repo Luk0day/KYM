@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/modules/dashboard/domain/entities/dashboard_summary.dart';
+import 'package:kym/modules/dashboard/domain/entities/weekly_done.dart';
 import 'package:kym/modules/dashboard/presenter/utils/dashboard_texts.dart';
 
 final _today = DateTime(2026, 11, 15, 10);
@@ -50,6 +51,33 @@ void main() {
 
       expect(DashboardTexts.visitWhen(utc, _today), endsWith(expected));
     });
+  });
+
+  test('rótulo da semana com dia e mês de dois dígitos', () {
+    expect(DashboardTexts.weekLabel(DateTime(2026, 9, 28)), '28/09');
+    expect(DashboardTexts.weekLabel(DateTime(2027, 1, 4)), '04/01');
+  });
+
+  test('preventivas e corretivas no singular e no plural', () {
+    expect(DashboardTexts.preventives(1), '1 preventiva');
+    expect(DashboardTexts.preventives(0), '0 preventivas');
+    expect(DashboardTexts.correctives(1), '1 corretiva');
+    expect(DashboardTexts.correctives(3), '3 corretivas');
+  });
+
+  test('leitor de tela lê só as semanas com ordens concluídas', () {
+    final text = DashboardTexts.weeklySemantics([
+      WeeklyDone(weekStart: DateTime(2026, 11, 2)),
+      WeeklyDone(weekStart: DateTime(2026, 11, 9), preventive: 2),
+      WeeklyDone(weekStart: DateTime(2026, 11, 16), corrective: 1),
+    ]);
+
+    expect(
+      text,
+      'Gráfico de concluídas por semana nas últimas 3 semanas. '
+      'semana de 09/11: 2 preventivas e 0 corretivas; '
+      'semana de 16/11: 0 preventivas e 1 corretiva.',
+    );
   });
 
   test('visitas de hoje no singular e no plural', () {

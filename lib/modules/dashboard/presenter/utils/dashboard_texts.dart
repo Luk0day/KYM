@@ -1,6 +1,7 @@
 import '../../../agenda/presenter/utils/agenda_dates.dart';
 import '../../../orders/domain/entities/order_situation.dart';
 import '../../domain/entities/dashboard_summary.dart';
+import '../../domain/entities/weekly_done.dart';
 
 abstract final class DashboardTexts {
   static String visitsToday(int count) =>
@@ -32,6 +33,30 @@ abstract final class DashboardTexts {
     };
     if (local.hour == 0 && local.minute == 0) return day;
     return '$day, ${_twoDigits(local.hour)}:${_twoDigits(local.minute)}';
+  }
+
+  /// Início da semana no eixo do gráfico: "28/09".
+  static String weekLabel(DateTime weekStart) =>
+      '${_twoDigits(weekStart.day)}/${_twoDigits(weekStart.month)}';
+
+  static String preventives(int count) =>
+      count == 1 ? '1 preventiva' : '$count preventivas';
+
+  static String correctives(int count) =>
+      count == 1 ? '1 corretiva' : '$count corretivas';
+
+  /// O que o leitor de tela lê no lugar das barras: só as semanas com
+  /// ordens concluídas, da mais antiga para a atual.
+  static String weeklySemantics(List<WeeklyDone> weeks) {
+    final parts = [
+      for (final week in weeks)
+        if (week.total > 0)
+          'semana de ${weekLabel(week.weekStart)}: '
+              '${preventives(week.preventive)} e '
+              '${correctives(week.corrective)}',
+    ];
+    return 'Gráfico de concluídas por semana nas últimas ${weeks.length} '
+        'semanas. ${parts.join('; ')}.';
   }
 
   static String _twoDigits(int value) => value.toString().padLeft(2, '0');

@@ -9,8 +9,10 @@ import 'package:kym/modules/agenda/domain/usecases/watch_agenda.dart';
 import 'package:kym/modules/auth/domain/entities/authenticated_user.dart';
 import 'package:kym/modules/auth/domain/entities/user_role.dart';
 import 'package:kym/modules/dashboard/domain/usecases/build_dashboard.dart';
+import 'package:kym/modules/dashboard/domain/usecases/build_done_by_week.dart';
 import 'package:kym/modules/dashboard/presenter/controllers/dashboard_controller.dart';
 import 'package:kym/modules/dashboard/presenter/pages/dashboard_page.dart';
+import 'package:kym/modules/dashboard/presenter/widgets/dashboard_charts.dart';
 import 'package:kym/modules/dashboard/presenter/widgets/dashboard_visit_card.dart';
 import 'package:kym/modules/orders/domain/entities/agenda_item.dart';
 import 'package:kym/modules/orders/domain/entities/maintenance_order.dart';
@@ -50,6 +52,13 @@ AgendaItem _item(
   ),
 );
 
+const _gestor = AuthenticatedUser(
+  id: 'ges',
+  email: 'ana@kym.test',
+  displayName: 'Ana Souza',
+  role: UserRole.gestor,
+);
+
 final _orders = [
   _item('Ar-condicionado Split', DateTime(2026, 11, 15, 14)),
   _item(
@@ -83,6 +92,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(390, 844),
     Widget? syncIndicator,
+    AuthenticatedUser user = _tecnico,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -91,7 +101,8 @@ void main() {
     final controller = DashboardController(
       WatchAgenda(repository),
       BuildDashboard(BuildAgenda()),
-      _tecnico,
+      BuildDoneByWeek(),
+      user,
       clock: () => _now,
     );
     addTearDown(controller.dispose);
@@ -278,6 +289,76 @@ void main() {
   testWidgets('segue as diretrizes de acessibilidade', (tester) async {
     final handle = tester.ensureSemantics();
     await pumpPage(tester);
+    await emit(tester, _orders);
+
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+
+    handle.dispose();
+  });
+
+  testWidgets('técnico não vê os gráficos', (tester) async {
+    await pumpPage(tester);
+    await emit(tester, _orders);
+
+    expect(find.text('Por situação'), findsNothing);
+    expect(find.byType(DashboardSituationChart), findsNothing);
+    expect(find.byType(DashboardWeeklyChart), findsNothing);
+  });
+
+  testWidgets('gestor vê os gráficos abaixo das próximas visitas', (
+    tester,
+  ) async {
+    await pumpPage(tester, user: _gestor, size: const Size(390, 1600));
+    await emit(tester, _orders);
+
+    expect(find.text('Gestor · 2 visitas hoje'), findsOneWidget);
+    expect(find.text('Por situação'), findsOneWidget);
+    expect(find.text('Concluídas por semana'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Por situação')).dy,
+      greaterThan(tester.getTopLeft(find.text('Próximas visitas')).dy),
+    );
+    expect(find.byType(DashboardSituationChart), findsOneWidget);
+    expect(find.byType(DashboardWeeklyChart), findsOneWidget);
+  });
+
+  testWidgets('gestor com fonte em 200% em celular pequeno não quebra', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await pumpPage(tester, user: _gestor, size: const Size(320, 640));
+    await emit(tester, _orders);
+    await tester.scrollUntilVisible(
+      find.byType(DashboardWeeklyChart),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('gestor em paisagem não quebra', (tester) async {
+    await pumpPage(tester, user: _gestor, size: const Size(844, 390));
+    await emit(tester, _orders);
+    await tester.scrollUntilVisible(
+      find.byType(DashboardWeeklyChart),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('gráficos seguem as diretrizes de acessibilidade', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await pumpPage(tester, user: _gestor, size: const Size(390, 1600));
     await emit(tester, _orders);
 
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));

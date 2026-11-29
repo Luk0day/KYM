@@ -14,6 +14,7 @@ import '../auth/domain/entities/user_role_permissions.dart';
 import '../auth/presenter/controllers/session_controller.dart';
 import '../auth/presenter/guards/role_guard.dart';
 import '../dashboard/domain/usecases/build_dashboard.dart';
+import '../dashboard/domain/usecases/build_done_by_week.dart';
 import '../dashboard/presenter/controllers/dashboard_controller.dart';
 import '../dashboard/presenter/pages/dashboard_page.dart';
 import '../equipment/presenter/controllers/equipment_detail_controller.dart';
@@ -189,13 +190,18 @@ class HomeModule extends Module {
             guards: [_guard(AppDestination.painel)],
             provide: (scoped) {
               scoped.addChangeNotifier<DashboardController>(
-                (WatchAgenda watch, BuildDashboard build, AgendaClock clock) =>
-                    DashboardController(
-                      watch,
-                      build,
-                      _currentUser(),
-                      clock: clock.now,
-                    ),
+                (
+                  WatchAgenda watch,
+                  BuildDashboard build,
+                  BuildDoneByWeek doneByWeek,
+                  AgendaClock clock,
+                ) => DashboardController(
+                  watch,
+                  build,
+                  doneByWeek,
+                  _currentUser(),
+                  clock: clock.now,
+                ),
               );
             },
             child: (context, _) => DashboardPage(

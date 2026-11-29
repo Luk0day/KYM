@@ -9,6 +9,7 @@ import '../../../auth/presenter/utils/user_role_label.dart';
 import '../../domain/entities/dashboard_summary.dart';
 import '../controllers/dashboard_controller.dart';
 import '../utils/dashboard_texts.dart';
+import '../widgets/dashboard_charts.dart';
 import '../widgets/dashboard_counter_cards.dart';
 import '../widgets/dashboard_visit_card.dart';
 
@@ -128,14 +129,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 widget.onOpenAgenda(_controller.agendaFilterFor(counter)),
           ),
           const SizedBox(height: 24),
-          Semantics(
-            header: true,
-            child: const Text(
-              'Próximas visitas',
-              style: AppTextStyles.sectionTitle,
-            ),
-          ),
-          const SizedBox(height: 16),
+          const _SectionTitle('Próximas visitas'),
           if (summary.upcoming.isEmpty)
             const _Message(
               icon: Icons.event_available_outlined,
@@ -144,6 +138,14 @@ class _DashboardPageState extends State<DashboardPage> {
           else
             for (final item in summary.upcoming)
               DashboardVisitCard(item: item, today: today),
+          if (_controller.showsCharts) ...[
+            const SizedBox(height: 14),
+            const _SectionTitle('Por situação'),
+            DashboardSituationChart(summary: summary),
+            const SizedBox(height: 24),
+            const _SectionTitle('Concluídas por semana'),
+            DashboardWeeklyChart(weeks: _controller.doneByWeek),
+          ],
         ];
     }
   }
@@ -197,6 +199,23 @@ class _Header extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Semantics(
+        header: true,
+        child: Text(text, style: AppTextStyles.sectionTitle),
       ),
     );
   }
