@@ -105,6 +105,34 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         }
       });
 
+  /// Conflito com o servidor (B22): a alteração local é descartada. Numa só
+  /// transação, o item vira concluído (não volta à fila) guardando o motivo,
+  /// o aviso para o usuário é registrado e a tabela do servidor fica marcada
+  /// para reconciliação completa, que traz a versão do servidor por cima da
+  /// local, mesmo que ela seja mais antiga que a marca da baixada.
+  Future<void> markConflict(
+    OutboxEntry entry,
+    String reason, {
+    required String remoteTable,
+    required DateTime at,
+  }) =>
+      transaction(() async {
+        await (update(outbox)..where((o) => o.id.equals(entry.id))).write(
+          OutboxCompanion(
+            status: const Value(OutboxStatus.done),
+            lastError: Value('conflito: $reason'),
+            lastAttemptAt: Value(at),
+          ),
+        );
+        await attachedDatabase.syncConflictsDao.record(
+          entity: entry.entity,
+          entityId: entry.entityId,
+          reason: reason,
+          at: at,
+        );
+        await attachedDatabase.pullDao.requestFullPull(remoteTable);
+      });
+
   /// Marca como falho, guarda o erro, soma uma tentativa e grava a hora dela
   /// (base da espera até a próxima).
   Future<void> markFailed(int id, String error, {DateTime? at}) =>

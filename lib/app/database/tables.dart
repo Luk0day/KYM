@@ -169,3 +169,23 @@ class SyncState extends Table {
   @override
   Set<Column<Object>> get primaryKey => {remoteTable};
 }
+
+/// Alterações locais descartadas por conflito com o servidor (B22). O
+/// indicador de sync mostra as que o usuário ainda não viu.
+@DataClassName('SyncConflictEntry')
+class SyncConflicts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get entity => textEnum<OutboxEntity>()();
+  TextColumn get entityId => text()();
+
+  /// Como o registro aparece para o usuário (equipamento e loja da ordem),
+  /// guardado na hora do conflito.
+  TextColumn get label => text().nullable()();
+
+  /// Mensagem do servidor, para diagnóstico.
+  TextColumn get reason => text()();
+  DateTimeColumn get detectedAt => dateTime().clientDefault(DateTime.now)();
+
+  /// Quando o usuário tocou em "Entendi". Nulo enquanto o aviso está ativo.
+  DateTimeColumn get dismissedAt => dateTime().nullable()();
+}

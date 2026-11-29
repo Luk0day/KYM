@@ -29,3 +29,17 @@ class SyncServerException extends SyncException {
   String toString() =>
       code == null ? 'Erro do servidor: $message' : '[$code] $message';
 }
+
+/// O servidor recusou a operação porque o registro mudou de um jeito que
+/// não admite a alteração local (por exemplo, ordem concluída ou cancelada
+/// por outra pessoa, B22). Não adianta tentar de novo: a alteração local é
+/// descartada, a versão do servidor substitui a local e o usuário é avisado.
+class SyncConflictException extends SyncServerException {
+  const SyncConflictException(super.message) : super(code: conflictCode);
+
+  /// SQLSTATE levantado pelo trigger `guard_closed_order` no Supabase.
+  static const conflictCode = 'KY409';
+
+  @override
+  String toString() => 'Conflito: $message';
+}

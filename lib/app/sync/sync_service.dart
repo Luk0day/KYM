@@ -17,6 +17,7 @@ class SyncResult {
     this.sent = 0,
     this.failed = 0,
     this.skipped = 0,
+    this.conflicts = 0,
     this.interruptedBy,
     this.nextRetryAt,
     this.pulled,
@@ -32,6 +33,10 @@ class SyncResult {
   /// Itens que ficaram para depois: esperando a vez de tentar de novo ou
   /// dependentes de um registro cujo envio falhou.
   final int skipped;
+
+  /// Itens descartados por conflito com o servidor (B22): a versão do
+  /// servidor vence e o usuário é avisado.
+  final int conflicts;
 
   /// Por que a rodada parou antes do fim (sem rede, sem sessão). Nulo se a
   /// fila foi percorrida inteira.
@@ -59,6 +64,7 @@ class SyncResult {
         sent: sent + other.sent,
         failed: failed + other.failed,
         skipped: other.skipped,
+        conflicts: conflicts + other.conflicts,
         interruptedBy: other.interruptedBy,
         nextRetryAt: other.nextRetryAt,
         pulled: switch ((pulled, other.pulled)) {
@@ -70,7 +76,8 @@ class SyncResult {
 
   @override
   String toString() => 'SyncResult(sent: $sent, failed: $failed, '
-      'skipped: $skipped, interrupted: $interrupted, pulled: $pulled'
+      'skipped: $skipped, conflicts: $conflicts, interrupted: $interrupted, '
+      'pulled: $pulled'
       '${pullError == null ? '' : ', pullError: $pullError'})';
 }
 
@@ -96,6 +103,9 @@ class SyncProgress {
 /// - Erro de rede interrompe a rodada sem gastar tentativa; o item volta ao
 ///   estado anterior e espera a próxima conexão.
 /// - Erro do servidor marca o item como falho e a fila segue.
+/// - Conflito (o servidor recusou porque o registro foi encerrado por outra
+///   pessoa, B22): a alteração local é descartada sem nova tentativa, o
+///   usuário é avisado e a baixada traz a versão do servidor.
 /// - Falhos são tentados de novo até [RetryPolicy.maxAttempts] vezes, com
 ///   espera crescente; depois só por ação manual (`OutboxDao.resetFailed`).
 /// - Um item cujo registro (ou registro pai: loja, equipamento, ordem) tem
@@ -303,6 +313,7 @@ class SyncService {
     var sent = 0;
     var failed = 0;
     var skipped = 0;
+    var conflicts = 0;
     DateTime? nextRetryAt;
 
     // Item preso a outro (registro pai, item anterior do mesmo registro, dono
@@ -378,9 +389,20 @@ class SyncService {
           sent: sent,
           failed: failed,
           skipped: skipped,
+          conflicts: conflicts,
           interruptedBy: e,
           nextRetryAt: nextRetryAt,
         );
+      } on SyncConflictException catch (e) {
+        // Não adianta tentar de novo: a versão do servidor vence (B22).
+        await _outbox.markConflict(
+          entry,
+          e.message,
+          remoteTable: operation.table,
+          at: startedAt,
+        );
+        conflicts++;
+        continue;
       } catch (e) {
         await _outbox.markFailed(entry.id, _describe(e), at: startedAt);
         failed++;
@@ -413,6 +435,7 @@ class SyncService {
           sent: sent,
           failed: failed,
           skipped: skipped,
+          conflicts: conflicts,
           interruptedBy: e,
           nextRetryAt: nextRetryAt,
         );
@@ -428,6 +451,7 @@ class SyncService {
       sent: sent,
       failed: failed,
       skipped: skipped,
+      conflicts: conflicts,
       nextRetryAt: nextRetryAt,
       pulled: pulled,
       pullError: pullError,

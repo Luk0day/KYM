@@ -125,6 +125,9 @@ SyncException classifySyncError(Object error) {
     // Sessão expirada com o app muito tempo offline: o supabase_flutter
     // renova ao reconectar, então vale tentar de novo depois.
     AuthException(:final message) => SyncNetworkException(message),
+    PostgrestException(:final code, :final message)
+        when code == SyncConflictException.conflictCode =>
+      SyncConflictException(message),
     PostgrestException(:final code, :final message) => _isTransient(code)
         ? SyncNetworkException(message)
         : SyncServerException(message, code: code),
