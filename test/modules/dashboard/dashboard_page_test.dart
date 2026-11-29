@@ -233,6 +233,40 @@ void main() {
     expect(find.text('PENDENTES'), findsOneWidget);
   });
 
+  testWidgets('com fonte em 200% o chip desce e o nome usa o cartão todo', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await pumpPage(tester, size: const Size(320, 640));
+    await emit(tester, _orders);
+    final title = find.text('Freezer vertical 03');
+    await tester.scrollUntilVisible(
+      title,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    final card = tester.getRect(
+      find.ancestor(of: title, matching: find.byType(DashboardVisitCard)),
+    );
+    final chip = tester.getRect(find.text('CORRETIVA'));
+
+    expect(tester.getRect(title).left, lessThan(card.left + 20));
+    expect(chip.bottom, lessThanOrEqualTo(tester.getRect(title).top));
+  });
+
+  testWidgets('com fonte normal o chip fica à direita do nome', (tester) async {
+    await pumpPage(tester);
+    await emit(tester, _orders);
+
+    final title = tester.getRect(find.text('Freezer vertical 03'));
+    final chip = tester.getRect(find.text('CORRETIVA'));
+
+    expect(chip.left, greaterThan(title.right));
+  });
+
   testWidgets('paisagem não quebra', (tester) async {
     await pumpPage(tester, size: const Size(844, 390));
     await emit(tester, _orders);

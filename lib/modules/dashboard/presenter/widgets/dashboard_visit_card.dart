@@ -9,6 +9,7 @@ import '../../../orders/domain/entities/agenda_item.dart';
 import '../../../orders/domain/entities/maintenance_order.dart';
 import '../../../orders/domain/entities/order_situation.dart';
 import '../utils/dashboard_texts.dart';
+import 'dashboard_counter_cards.dart';
 
 class DashboardVisitCard extends StatelessWidget {
   const DashboardVisitCard({
@@ -29,6 +30,35 @@ class DashboardVisitCard extends StatelessWidget {
         ? ('Corretiva', KymChipTone.overdue)
         : ('Preventiva', KymChipTone.pending);
 
+    final stacked =
+        MediaQuery.textScalerOf(context).scale(1) >
+        DashboardCounterCards.stackedTextScale;
+    final tile = AgendaInitialsTile(
+      text: item.equipmentName,
+      warm: corrective,
+      size: 48,
+    );
+    final chip = MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: KymChip(label: typeLabel, tone: typeTone),
+    );
+    final texts = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          item.equipmentName,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.cardTitle,
+        ),
+        const SizedBox(height: 2),
+        Text(
+          when == null ? item.storeName : '${item.storeName} · $when',
+          style: AppTextStyles.metadata,
+        ),
+      ],
+    );
+
     return MergeSemantics(
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
@@ -38,39 +68,24 @@ class DashboardVisitCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppTheme.radius),
           border: Border.all(color: AppColors.border),
         ),
-        child: Row(
-          children: [
-            AgendaInitialsTile(
-              text: item.equipmentName,
-              warm: corrective,
-              size: 48,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
+        child: stacked
+            ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    item.equipmentName,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.cardTitle,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    when == null ? item.storeName : '${item.storeName} · $when',
-                    style: AppTextStyles.metadata,
-                  ),
+                  Row(children: [tile, const SizedBox(width: 12), chip]),
+                  const SizedBox(height: 12),
+                  texts,
+                ],
+              )
+            : Row(
+                children: [
+                  tile,
+                  const SizedBox(width: 12),
+                  Expanded(child: texts),
+                  const SizedBox(width: 8),
+                  chip,
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.3,
-              child: KymChip(label: typeLabel, tone: typeTone),
-            ),
-          ],
-        ),
       ),
     );
   }
