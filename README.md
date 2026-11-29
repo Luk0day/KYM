@@ -166,6 +166,8 @@ test/                       # testes de unidade e de widget
 
 O app funciona offline: cada alteração é gravada primeiro no banco local (Drift) e entra numa fila (outbox). Com rede, o `SyncService` envia a fila na ordem em que foi criada e depois baixa do Supabase só o que mudou desde a última vez (pelo `updated_at` do servidor). O selo de sincronização no topo das telas mostra se há pendências, falhas ou avisos.
 
+**Fotos tiradas offline** ficam em arquivo no aparelho. Com rede, sobem nesta ordem: a ordem (se for nova), a linha da foto em `photos` e só então o arquivo no bucket privado `order-files`. A política do Storage só aceita o arquivo depois da linha dele. O envio substitui o que houver no mesmo caminho, então repetir depois de uma queda não duplica nada. Falhas seguem a mesma espera crescente da fila; um arquivo que sumiu do aparelho vira falha sem travar os outros. O arquivo local só é apagado quando a ordem está concluída ou cancelada e sincronizada, porque o PDF do relatório usa as fotos do aparelho.
+
 Quando o mesmo registro é alterado em dois aparelhos antes de sincronizar, vale esta regra:
 
 1. **Último a gravar vence**, considerando o registro inteiro e o `updated_at` do servidor.
