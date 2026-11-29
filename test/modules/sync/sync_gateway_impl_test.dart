@@ -5,6 +5,7 @@ import 'package:kym/app/sync/incremental_puller.dart';
 import 'package:kym/app/sync/sync_exception.dart';
 import 'package:kym/app/sync/sync_service.dart';
 import 'package:kym/modules/sync/domain/entities/sync_activity.dart';
+import 'package:kym/modules/sync/domain/entities/sync_conflict_notice.dart';
 import 'package:kym/modules/sync/infra/services/sync_gateway_impl.dart';
 
 import '../../app/sync/fake_remote_sync_datasource.dart';
@@ -26,7 +27,12 @@ void main() {
       puller: IncrementalPuller(db: db, remote: remote, clock: () => now),
       clock: () => now,
     );
-    gateway = SyncGatewayImpl(db.outboxDao, service);
+    gateway = SyncGatewayImpl(
+      db.outboxDao,
+      service,
+      db.syncConflictsDao,
+      clock: () => now,
+    );
   });
 
   tearDown(() async {
@@ -116,5 +122,55 @@ void main() {
       isFalse,
     );
     expect(const SyncResult(pullError: 'x').reachedServer, isFalse);
+  });
+
+  test('avisos de conflito: lista os ativos e o "Entendi" os esconde',
+      () async {
+    await db.syncConflictsDao.record(
+      entity: OutboxEntity.maintenanceOrder,
+      entityId: 'o1',
+      reason: 'concluida',
+      at: now,
+    );
+
+    final notices = await gateway.watchConflicts().first;
+    expect(notices.single.subject, ConflictSubject.order);
+    expect(notices.single.label, isNull);
+    expect(notices.single.detectedAt, now);
+
+    await gateway.dismissConflicts();
+
+    expect(await gateway.watchConflicts().first, isEmpty);
+  });
+
+  test('o "Entendi" apaga os avisos dispensados há muito tempo', () async {
+    await db.syncConflictsDao.record(
+      entity: OutboxEntity.store,
+      entityId: 's1',
+      reason: 'x',
+      at: now,
+    );
+    await gateway.dismissConflicts();
+
+    now = now.add(SyncGatewayImpl.dismissedRetention * 2);
+    await gateway.dismissConflicts();
+
+    expect(await db.select(db.syncConflicts).get(), isEmpty);
+  });
+
+  test('converte cada entidade no assunto do aviso', () {
+    SyncConflictNotice notice(OutboxEntity entity) => SyncGatewayImpl.toNotice(
+          SyncConflictEntry(
+            id: 1,
+            entity: entity,
+            entityId: 'x',
+            reason: 'r',
+            detectedAt: now,
+          ),
+        );
+
+    expect(notice(OutboxEntity.store).subject, ConflictSubject.store);
+    expect(notice(OutboxEntity.equipment).subject, ConflictSubject.equipment);
+    expect(notice(OutboxEntity.photo).subject, ConflictSubject.photo);
   });
 }

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_text_styles.dart';
 
-enum KymSyncTone { done, pending, busy, offline, error, neutral }
+enum KymSyncTone { done, pending, busy, warning, offline, error, neutral }
 
 /// Selo de sincronização, no estilo do `KymChip`. O texto usa a cor
 /// principal e só o ícone carrega a cor do estado (como no `KymBanner`), para
@@ -29,7 +29,8 @@ class KymSyncIndicator extends StatelessWidget {
     final (background, foreground) = switch (tone) {
       KymSyncTone.done => (AppColors.doneBg, AppColors.doneFg),
       KymSyncTone.pending ||
-      KymSyncTone.busy => (AppColors.pendingBg, AppColors.pendingFg),
+      KymSyncTone.busy ||
+      KymSyncTone.warning => (AppColors.pendingBg, AppColors.pendingFg),
       KymSyncTone.error => (AppColors.overdueBg, AppColors.overdueFg),
       KymSyncTone.offline ||
       KymSyncTone.neutral => (AppColors.inactive, AppColors.textSecondary),
@@ -106,6 +107,7 @@ class KymSyncIndicator extends StatelessWidget {
         KymSyncTone.done => Icons.check_circle_rounded,
         KymSyncTone.pending => Icons.schedule_rounded,
         KymSyncTone.busy => Icons.sync_rounded,
+        KymSyncTone.warning => Icons.warning_amber_rounded,
         KymSyncTone.offline => Icons.cloud_off_rounded,
         KymSyncTone.error => Icons.error_rounded,
         KymSyncTone.neutral => Icons.cloud_outlined,
