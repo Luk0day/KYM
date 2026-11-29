@@ -16,11 +16,20 @@ import '../auth/presenter/guards/role_guard.dart';
 import '../auth/presenter/utils/user_role_label.dart';
 import '../equipment/presenter/controllers/equipment_detail_controller.dart';
 import '../equipment/presenter/controllers/equipment_list_controller.dart';
+import '../equipment/domain/repositories/equipment_repository.dart';
 import '../equipment/presenter/pages/equipment_detail_page.dart';
+import '../equipment/presenter/utils/equipment_messages.dart';
+import '../orders/domain/entities/maintenance_order.dart';
+import '../orders/domain/usecases/duplicate_preventive.dart';
+import '../orders/domain/usecases/schedule_preventive.dart';
+import '../orders/presenter/controllers/schedule_preventive_controller.dart';
+import '../orders/presenter/widgets/schedule_preventive_sheet.dart';
+import '../stores/domain/repositories/store_repository.dart';
 import '../stores/presenter/controllers/store_detail_controller.dart';
 import '../stores/presenter/controllers/stores_controller.dart';
 import '../stores/presenter/pages/store_detail_page.dart';
 import '../stores/presenter/pages/stores_page.dart';
+import '../technicians/domain/usecases/list_store_technicians.dart';
 import 'home_routes.dart';
 import 'presenter/pages/shell_page.dart';
 import 'presenter/pages/tab_placeholder_page.dart';
@@ -42,6 +51,39 @@ class HomeModule extends Module {
         currentRole: _currentRole,
         fallbackRoute: _initialRoute,
       ).call;
+
+  static bool get _canSchedule =>
+      _currentRole()?.canScheduleMaintenance ?? false;
+
+  /// Abre a folha de agendamento (B44) e confirma com um aviso ao salvar.
+  static Future<void> _openSchedule(
+    BuildContext context,
+    ScheduleRequest request,
+  ) async {
+    final clock = inject<AgendaClock>();
+    final order = await showSchedulePreventiveSheet(
+      context,
+      createController: () => SchedulePreventiveController(
+        schedule: inject<SchedulePreventive>(),
+        duplicate: inject<DuplicatePreventive>(),
+        listTechnicians: inject<ListStoreTechnicians>(),
+        stores: inject<StoreRepository>(),
+        equipment: inject<EquipmentRepository>(),
+        user: _currentUser(),
+        request: request,
+        clock: clock.now,
+      ),
+    );
+    final when = order?.scheduledFor;
+    if (when == null || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Preventiva agendada para ${formatWhen(when, clock.now())}.',
+        ),
+      ),
+    );
+  }
 
   static String? _authGuard(RouteState state) =>
       _currentRole() == null ? AuthRoutes.login : null;
@@ -100,6 +142,16 @@ class HomeModule extends Module {
             role: user?.role ?? UserRole.lojista,
             currentUserId: user?.id,
             onBack: () => context.pop(),
+            onSchedulePreventive: _canSchedule
+                ? () => _openSchedule(
+                    context,
+                    ScheduleFromEquipment(state.params['id']!),
+                  )
+                : null,
+            onDuplicatePreventive: _canSchedule
+                ? (MaintenanceOrder order) =>
+                      _openSchedule(context, DuplicateOrder(order))
+                : null,
           );
         },
       )
@@ -152,7 +204,11 @@ class HomeModule extends Module {
                 ),
               );
             },
-            child: (context, _) => const AgendaPage(),
+            child: (context, _) => AgendaPage(
+              onSchedulePreventive: _canSchedule
+                  ? () => _openSchedule(context, const ScheduleFromAgenda())
+                  : null,
+            ),
           )
           ..route(
             HomeRoutes.qrCodesPath,
