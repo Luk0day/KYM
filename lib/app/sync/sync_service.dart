@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show Value;
 import '../database/app_database.dart';
 import '../database/daos/outbox_dao.dart';
 import 'incremental_puller.dart';
+import 'photo_uploader.dart';
 import 'infra/outbox_mapper.dart';
 import 'infra/remote_sync_datasource.dart';
 import 'retry_policy.dart';
@@ -18,6 +19,8 @@ class SyncResult {
     this.failed = 0,
     this.skipped = 0,
     this.conflicts = 0,
+    this.uploaded = 0,
+    this.uploadFailed = 0,
     this.interruptedBy,
     this.nextRetryAt,
     this.pulled,
@@ -37,6 +40,12 @@ class SyncResult {
   /// Itens descartados por conflito com o servidor (B22): a versão do
   /// servidor vence e o usuário é avisado.
   final int conflicts;
+
+  /// Arquivos de fotos enviados ao Storage (B23).
+  final int uploaded;
+
+  /// Arquivos de fotos recusados ou ilegíveis nesta rodada (B23).
+  final int uploadFailed;
 
   /// Por que a rodada parou antes do fim (sem rede, sem sessão). Nulo se a
   /// fila foi percorrida inteira.
@@ -65,6 +74,8 @@ class SyncResult {
         failed: failed + other.failed,
         skipped: other.skipped,
         conflicts: conflicts + other.conflicts,
+        uploaded: uploaded + other.uploaded,
+        uploadFailed: uploadFailed + other.uploadFailed,
         interruptedBy: other.interruptedBy,
         nextRetryAt: other.nextRetryAt,
         pulled: switch ((pulled, other.pulled)) {
@@ -76,7 +87,8 @@ class SyncResult {
 
   @override
   String toString() => 'SyncResult(sent: $sent, failed: $failed, '
-      'skipped: $skipped, conflicts: $conflicts, interrupted: $interrupted, '
+      'skipped: $skipped, conflicts: $conflicts, uploaded: $uploaded, '
+      'uploadFailed: $uploadFailed, interrupted: $interrupted, '
       'pulled: $pulled'
       '${pullError == null ? '' : ', pullError: $pullError'})';
 }
@@ -114,6 +126,8 @@ class SyncProgress {
 /// - Só vão os itens do usuário logado (o RLS exige que o dono os envie); os
 ///   de outro usuário esperam ele entrar de novo.
 /// - Itens concluídos há mais de [doneRetention] são apagados.
+/// - Depois da fila, sobe os arquivos das fotos cuja linha já chegou ao
+///   servidor (B23), com o [PhotoUploader], se houver.
 /// - Depois do envio, faz a baixada (B20) com o [IncrementalPuller], se
 ///   houver. Enviar antes garante que o servidor já tem as alterações locais.
 class SyncService {
@@ -121,6 +135,7 @@ class SyncService {
     required this._outbox,
     required this._remote,
     this._puller,
+    this._uploader,
     this._mapper = const OutboxMapper(),
     this._retryPolicy = const RetryPolicy(),
     this._clock = DateTime.now,
@@ -130,6 +145,7 @@ class SyncService {
   final OutboxDao _outbox;
   final RemoteSyncDataSource _remote;
   final IncrementalPuller? _puller;
+  final PhotoUploader? _uploader;
   final OutboxMapper _mapper;
   final RetryPolicy _retryPolicy;
   final DateTime Function() _clock;
@@ -421,6 +437,35 @@ class SyncService {
 
     await _outbox.purgeDone(olderThan: _clock().subtract(doneRetention));
 
+    // Arquivos das fotos (B23): depois da fila, porque a linha da foto precisa
+    // estar no servidor antes do arquivo.
+    var uploaded = 0;
+    var uploadFailed = 0;
+    final uploader = _uploader;
+    if (uploader != null) {
+      final files = await uploader.run(userId: userId);
+      uploaded = files.uploaded;
+      uploadFailed = files.failed;
+      final fileRetry = files.nextRetryAt;
+      if (fileRetry != null &&
+          (nextRetryAt == null || fileRetry.isBefore(nextRetryAt!))) {
+        nextRetryAt = fileRetry;
+      }
+      final interrupted = files.interruptedBy;
+      if (interrupted != null) {
+        return SyncResult(
+          sent: sent,
+          failed: failed,
+          skipped: skipped,
+          conflicts: conflicts,
+          uploaded: uploaded,
+          uploadFailed: uploadFailed,
+          interruptedBy: interrupted,
+          nextRetryAt: nextRetryAt,
+        );
+      }
+    }
+
     final puller = _puller;
     PullResult? pulled;
     String? pullError;
@@ -436,6 +481,8 @@ class SyncService {
           failed: failed,
           skipped: skipped,
           conflicts: conflicts,
+          uploaded: uploaded,
+          uploadFailed: uploadFailed,
           interruptedBy: e,
           nextRetryAt: nextRetryAt,
         );
@@ -452,6 +499,8 @@ class SyncService {
       failed: failed,
       skipped: skipped,
       conflicts: conflicts,
+      uploaded: uploaded,
+      uploadFailed: uploadFailed,
       nextRetryAt: nextRetryAt,
       pulled: pulled,
       pullError: pullError,

@@ -31,6 +31,7 @@ void main() {
       db.outboxDao,
       service,
       db.syncConflictsDao,
+      db.photosDao,
       clock: () => now,
     );
   });

@@ -1,34 +1,46 @@
 import '../../../../app/database/app_database.dart';
 import '../../../../app/database/daos/outbox_dao.dart';
+import '../../../../app/database/daos/photos_dao.dart';
 import '../../../../app/database/daos/sync_conflicts_dao.dart';
 import '../../../../app/sync/sync_service.dart';
+import '../../../../shared/domain/combine_latest.dart';
 import '../../domain/entities/sync_activity.dart';
 import '../../domain/entities/sync_conflict_notice.dart';
 import '../../domain/services/sync_gateway.dart';
 
-/// Liga o indicador à outbox (B19), ao `SyncService` (B19/B20) e aos avisos
-/// de conflito (B22).
+/// Liga o indicador à outbox (B19), aos arquivos das fotos (B23), ao
+/// `SyncService` (B19/B20) e aos avisos de conflito (B22).
 class SyncGatewayImpl implements SyncGateway {
   SyncGatewayImpl(
     this._outbox,
     this._service,
-    this._conflicts, {
+    this._conflicts,
+    this._photos, {
     this._clock = DateTime.now,
   });
 
   final OutboxDao _outbox;
   final SyncService _service;
   final SyncConflictsDao _conflicts;
+  final PhotosDao _photos;
   final DateTime Function() _clock;
 
   /// Avisos dispensados há mais tempo que isso são apagados.
   static const dismissedRetention = Duration(days: 30);
 
   @override
-  Stream<int> watchPendingCount() => _outbox.watchPendingCount();
+  Stream<int> watchPendingCount() => combineLatest2(
+        _outbox.watchPendingCount(),
+        _photos.watchPendingUploadCount(),
+        (int queue, int files) => queue + files,
+      );
 
   @override
-  Stream<int> watchFailedCount() => _outbox.watchFailedCount();
+  Stream<int> watchFailedCount() => combineLatest2(
+        _outbox.watchFailedCount(),
+        _photos.watchFailedUploadCount(),
+        (int queue, int files) => queue + files,
+      );
 
   @override
   Stream<SyncActivity> watchActivity() =>
@@ -38,7 +50,10 @@ class SyncGatewayImpl implements SyncGateway {
   Future<void> syncNow() => _service.sync();
 
   @override
-  Future<void> retryFailed() => _outbox.resetFailed();
+  Future<void> retryFailed() async {
+    await _outbox.resetFailed();
+    await _photos.resetFailedUploads();
+  }
 
   @override
   Stream<List<SyncConflictNotice>> watchConflicts() =>
