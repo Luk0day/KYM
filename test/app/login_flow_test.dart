@@ -1,8 +1,10 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/app.dart';
 import 'package:kym/app/app_module.dart';
+import 'package:kym/app/database/app_database.dart';
 import 'package:kym/modules/auth/infra/datasources/fake_auth_datasource.dart';
 import 'package:kym/modules/auth/presenter/utils/auth_failure_message.dart';
 import 'package:kym/modules/auth/domain/errors/auth_failure.dart';
@@ -12,11 +14,15 @@ Future<void> _pumpApp(WidgetTester tester) async {
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  addTearDown(db.close);
+
   await tester.pumpWidget(
     ModularApp(
       module: AppModule(
         authDataSourceFactory: () =>
             FakeAuthDataSource(latency: Duration.zero),
+        databaseFactory: () => db,
       ),
       child: const KymApp(),
     ),
@@ -33,6 +39,13 @@ Future<void> _fillAndSubmit(
   await tester.enterText(find.byType(TextFormField).at(1), password);
   await tester.tap(find.byType(FilledButton));
   await tester.pumpAndSettle();
+}
+
+/// O Painel lê o banco local; ao desmontar, o Drift agenda um timer que não
+/// pode ficar pendente no fim do teste.
+Future<void> _unmount(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(Duration.zero);
 }
 
 void main() {
@@ -90,6 +103,7 @@ void main() {
 
     expect(find.text('Olá, Técnico'), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
+    await _unmount(tester);
   });
 
   testWidgets('login válido leva à área autenticada', (tester) async {
@@ -103,6 +117,7 @@ void main() {
 
     expect(find.text('Olá, Técnico'), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
+    await _unmount(tester);
   });
 
   testWidgets('credenciais inválidas mostram erro e ficam no login',
@@ -136,5 +151,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(TextFormField), findsNWidgets(2));
+    await _unmount(tester);
   });
 }
