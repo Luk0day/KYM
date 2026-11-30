@@ -64,8 +64,10 @@ class AppModule extends Module {
   })  : databaseFactory = databaseFactory ?? AppDatabase.new,
         preferencesStoreFactory =
             preferencesStoreFactory ?? InMemoryKeyValueStore.new,
+        // Lambda sem parâmetros: com o tear-off `ConnectivityPlusMonitor.new`,
+        // o Modular tentaria injetar o `Connectivity?` opcional e quebraria.
         connectivityMonitorFactory =
-            connectivityMonitorFactory ?? ConnectivityPlusMonitor.new;
+            connectivityMonitorFactory ?? (() => ConnectivityPlusMonitor());
 
   final AuthDataSource Function() authDataSourceFactory;
   final AppDatabase Function() databaseFactory;
