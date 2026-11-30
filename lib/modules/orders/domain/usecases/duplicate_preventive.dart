@@ -6,8 +6,8 @@ import '../repositories/order_repository.dart';
 import 'schedule_preventive.dart';
 
 /// Substitui a recorrência (fora do escopo da B44): copia uma preventiva com
-/// outra data, mantendo o equipamento e, se não vierem outros, o técnico e a
-/// descrição.
+/// outra data, mantendo o equipamento e, se não vier outra, a descrição. O
+/// técnico precisa vir escolhido, porque o da original pode ter saído da loja.
 class DuplicatePreventive {
   DuplicatePreventive(this._orders, this._schedule);
 
@@ -37,7 +37,7 @@ class DuplicatePreventive {
       scheduler: scheduler,
       equipmentId: source.equipmentId,
       scheduledFor: scheduledFor,
-      technicianId: technicianId ?? source.assignedTo,
+      technicianId: technicianId,
       description: description ?? source.description,
     );
   }

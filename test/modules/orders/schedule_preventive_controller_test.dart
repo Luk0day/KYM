@@ -313,6 +313,36 @@ void main() {
       expect(c.technicianId, isNull);
     });
 
+    test(
+      'técnico que saiu da loja: salvar sem escolher pede o técnico',
+      () async {
+        technicians.responses
+          ..clear()
+          ..add([lucas, const Technician(id: 'tec-9', name: 'Outro')]);
+        final c = build(DuplicateOrder(source));
+        await c.load();
+        c.selectDate(DateTime(2026, 12, 10));
+
+        expect(await c.submit(), isNull);
+        expect(c.failure, ScheduleFailureType.missingTechnician);
+        verifyNever(() => orders.create(any()));
+      },
+    );
+
+    test('offline: salvar sem técnico não grava a cópia', () async {
+      technicians.responses
+        ..clear()
+        ..add(const TechnicianFailure(TechnicianFailureType.network));
+      final c = build(DuplicateOrder(source));
+      await c.load();
+      c.selectDate(DateTime(2026, 12, 10));
+
+      expect(c.techniciansStatus, TechniciansStatus.offline);
+      expect(await c.submit(), isNull);
+      expect(c.failure, ScheduleFailureType.missingTechnician);
+      verifyNever(() => orders.create(any()));
+    });
+
     test('salva a cópia com a nova data e a descrição editada', () async {
       final c = build(DuplicateOrder(source));
       await c.load();

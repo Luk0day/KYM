@@ -47,11 +47,12 @@ void main() {
   NewOrder created() =>
       verify(() => orders.create(captureAny())).captured.single as NewOrder;
 
-  test('copia equipamento, descrição e técnico com a nova data', () async {
+  test('copia equipamento e descrição com a nova data e o técnico', () async {
     final order = await duplicate(
       scheduler: gestor,
       orderId: 'origem',
       scheduledFor: DateTime(2026, 12, 1, 9),
+      technicianId: 'tec-1',
     );
 
     final copy = created();
@@ -132,6 +133,17 @@ void main() {
           scheduledFor: DateTime(2026, 11, 1),
         ),
         ScheduleFailureType.pastDate,
+      );
+    });
+
+    test('sem técnico escolhido, mesmo com o da original', () async {
+      await expectFailure(
+        () => duplicate(
+          scheduler: gestor,
+          orderId: 'origem',
+          scheduledFor: DateTime(2026, 12, 1),
+        ),
+        ScheduleFailureType.missingTechnician,
       );
     });
 
