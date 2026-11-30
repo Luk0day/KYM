@@ -47,9 +47,11 @@ class AppModule extends Module {
     this.recoveryStoreFactory,
     this.showGoogleSignIn = true,
     ConnectivityMonitor Function()? connectivityMonitorFactory,
-  })  : databaseFactory = databaseFactory ?? AppDatabase.new,
-        connectivityMonitorFactory =
-            connectivityMonitorFactory ?? ConnectivityPlusMonitor.new;
+  }) : databaseFactory = databaseFactory ?? AppDatabase.new,
+       // Lambda sem parâmetros: com o tear-off `ConnectivityPlusMonitor.new`,
+       // o Modular tentaria injetar o `Connectivity?` opcional e quebraria.
+       connectivityMonitorFactory =
+           connectivityMonitorFactory ?? (() => ConnectivityPlusMonitor());
 
   final AuthDataSource Function() authDataSourceFactory;
   final AppDatabase Function() databaseFactory;
