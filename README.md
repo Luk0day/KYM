@@ -29,6 +29,7 @@ QR Code, checklist, fotos, assinatura e comprovante em PDF — tudo funcionando 
 - [Arquitetura](#arquitetura)
 - [Formato do QR Code](#formato-do-qr-code)
 - [Como executar](#como-executar)
+- [iOS](#ios)
 - [Estado atual](#estado-atual)
 - [Contexto acadêmico](#contexto-acadêmico)
 - [Integrantes](#integrantes)
@@ -247,6 +248,28 @@ flutter test
 ```
 
 O login com Google está disponível no Android; em depuração ele depende da keystore de debug compartilhada pelo grupo.
+
+## iOS
+
+O grupo não tem Mac nem conta Apple Developer. Por isso o iOS é verificado só por compilação: o workflow **iOS build** (`.github/workflows/ios.yml`) roda num runner `macos-latest` e executa `flutter build ios --release --no-codesign` a cada push e PR para `develop` e `main` (ou manualmente, em *Actions > iOS build > Run workflow*). O `Runner.app` sem assinatura fica como artefato por 7 dias.
+
+**Configurado**
+
+- Bundle ID `br.edu.ifpe.mobile.kym` e iOS mínimo 15.0 no projeto Xcode.
+- `NSCameraUsageDescription` no `Info.plist`, para o leitor de QR Code (`mobile_scanner`) e as fotos do serviço.
+
+**Limitações conhecidas**
+
+| Item | Situação no iOS |
+|---|---|
+| Instalar em iPhone | Exige conta Apple Developer para assinar; o build do CI não é instalável. |
+| Login com Google | Botão oculto no iOS com o Supabase: falta um cliente OAuth iOS (`GIDClientID` e URL scheme reverso no `Info.plist`). No modo fake ele continua. |
+| Recuperação de senha por deep link | Não configurada (Associated Domains / URL scheme); fora do escopo. |
+| Fotos da galeria | `NSPhotoLibraryUsageDescription` ainda não declarada; necessária só se a galeria for usada (B34/B38). |
+| Notificações | O pedido de permissão é feito em tempo de execução, sem chave no `Info.plist`; não testado (B49). |
+| `permission_handler` | Usado só para abrir as configurações do app, que não exige macros no `Podfile`. Se for usado para pedir permissões, habilitar as macros `PERMISSION_*` no `Podfile`. |
+
+Nada disso foi testado em aparelho ou simulador: só a compilação é garantida.
 
 ## Estado atual
 

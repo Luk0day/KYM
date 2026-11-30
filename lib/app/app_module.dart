@@ -37,6 +37,7 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
+    this.showGoogleSignIn = true,
   }) : databaseFactory = databaseFactory ?? AppDatabase.new;
 
   final AuthDataSource Function() authDataSourceFactory;
@@ -52,6 +53,9 @@ class AppModule extends Module {
 
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Some no iOS enquanto o Google Sign-In nativo não estiver configurado.
+  final bool showGoogleSignIn;
 
   @override
   void register(ModularContext c) {
@@ -81,6 +85,7 @@ class AppModule extends Module {
           dataSourceFactory: authDataSourceFactory,
           authenticatedRoute: HomeRoutes.root,
           recoveryStoreFactory: recoveryStoreFactory,
+          showGoogleSignIn: showGoogleSignIn,
         ),
       )
       ..module(AgendaModule(clock: agendaClock))

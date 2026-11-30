@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/config/env.dart';
@@ -36,6 +37,48 @@ SUPABASE_PUBLISHABLE_KEY=sb_publishable_teste
       dotenv.loadFromString(envString: 'SUPABASE_URL=https://x.supabase.co');
 
       expect(Env.passwordResetRedirectUrl, isNull);
+    });
+  });
+
+  group('login com Google (B54)', () {
+    test('some no iOS com o Supabase', () {
+      expect(
+        Env.googleSignInAvailable(
+          fakeAuth: false,
+          platform: TargetPlatform.iOS,
+        ),
+        isFalse,
+      );
+    });
+
+    test('fica no Android com o Supabase', () {
+      expect(
+        Env.googleSignInAvailable(
+          fakeAuth: false,
+          platform: TargetPlatform.android,
+        ),
+        isTrue,
+      );
+    });
+
+    test('o login fake mantém o botão em qualquer plataforma', () {
+      for (final platform in TargetPlatform.values) {
+        expect(
+          Env.googleSignInAvailable(fakeAuth: true, platform: platform),
+          isTrue,
+          reason: '$platform',
+        );
+      }
+    });
+
+    test('showGoogleSignIn usa o USE_FAKE_AUTH e a plataforma atual', () {
+      dotenv.loadFromString(envString: 'USE_FAKE_AUTH=false');
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      expect(Env.showGoogleSignIn, isFalse);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(Env.showGoogleSignIn, isTrue);
     });
   });
 }
