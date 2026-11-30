@@ -11,6 +11,7 @@ import '../modules/equipment/infra/repositories/equipment_repository_impl.dart';
 import '../modules/home/home_module.dart';
 import '../modules/home/home_routes.dart';
 import '../modules/orders/domain/repositories/order_repository.dart';
+import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
@@ -134,6 +135,7 @@ class AppModule extends Module {
       ..module(HomeModule())
       ..module(EquipmentModule())
       ..module(StoresModule(syncService: sync))
+      ..module(QrCodesModule())
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
 }
