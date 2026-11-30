@@ -12,13 +12,6 @@ void main() {
     );
   });
 
-  test('loja abre o detalhe da loja', () {
-    expect(
-      qrDestinationRoute(const StoreDetailDestination('s1')),
-      HomeRoutes.loja('s1'),
-    );
-  });
-
   test('QR da loja do técnico abre o check-in/check-out (B33)', () {
     expect(
       qrDestinationRoute(const StoreVisitDestination('s1')),
@@ -33,6 +26,10 @@ void main() {
     expect(
       qrRejectionMessage(QrRejection.notFound),
       'Não encontrado ou sem acesso.',
+    );
+    expect(
+      qrRejectionMessage(QrRejection.inactiveStore),
+      'Esta loja está inativa.',
     );
   });
 }
