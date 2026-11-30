@@ -33,7 +33,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -51,7 +51,9 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(outbox, outbox.lastAttemptAt);
             await m.addColumn(outbox, outbox.userId);
           }
-          if (from < 3) {
+          // 3 a 6 são da sincronização (B20, B22, B23) e do checklist (B36),
+          // que entram antes desta.
+          if (from < 7) {
             // B33: visitas (check-in e check-out).
             await m.createTable(visits);
             await m.createIndex(visitsStoreTechnicianIdx);

@@ -54,6 +54,95 @@ void main() {
     });
   });
 
+  Future<List<Visit>> allOpen() async => [
+    for (final row
+        in await (db.select(db.visits)
+              ..where((v) => v.checkedOutAt.isNull()))
+            .get())
+      Visit(
+        id: row.id,
+        storeId: row.storeId,
+        technicianId: row.technicianId,
+        checkedInAt: row.checkedInAt,
+      ),
+  ];
+
+  test('check-in de novo na mesma loja devolve a visita aberta', () async {
+    final first = await repository.checkIn(
+      storeId: 's1',
+      technicianId: 'tec-1',
+      at: checkInAt,
+    );
+
+    final again = await repository.checkIn(
+      storeId: 's1',
+      technicianId: 'tec-1',
+      at: checkOutAt,
+    );
+
+    expect(again, first);
+    expect(await db.outboxDao.listPending(), hasLength(1));
+  });
+
+  test('check-in em outra loja encerra a anterior antes, na fila também', () async {
+    final first = await repository.checkIn(
+      storeId: 's1',
+      technicianId: 'tec-1',
+      at: checkInAt,
+    );
+
+    final second = await repository.checkIn(
+      storeId: 's2',
+      technicianId: 'tec-1',
+      at: checkOutAt,
+    );
+
+    expect((await db.visitsDao.findById(first.id))!.checkedOutAt, checkOutAt);
+    expect(await allOpen(), [second]);
+    // O servidor só aceita uma aberta por técnico: o check-out vai primeiro.
+    final entries = await db.outboxDao.listPending();
+    expect(entries.map((e) => (e.operation, e.entityId)), [
+      (OutboxOperation.insert, first.id),
+      (OutboxOperation.update, first.id),
+      (OutboxOperation.insert, second.id),
+    ]);
+  });
+
+  test('check-ins simultâneos deixam só uma visita aberta', () async {
+    await Future.wait([
+      for (final store in ['s1', 's2', 's1'])
+        repository.checkIn(
+          storeId: store,
+          technicianId: 'tec-1',
+          at: checkInAt,
+        ),
+    ]);
+
+    expect(await allOpen(), hasLength(1));
+  });
+
+  test('se o novo check-in falha, a visita anterior continua aberta', () async {
+    final first = await repository.checkIn(
+      storeId: 's1',
+      technicianId: 'tec-1',
+      at: checkInAt,
+    );
+
+    // Loja fora do banco: a chave estrangeira recusa o insert, depois do
+    // check-out da anterior.
+    await expectLater(
+      repository.checkIn(
+        storeId: 'nada',
+        technicianId: 'tec-1',
+        at: checkOutAt,
+      ),
+      throwsA(anything),
+    );
+
+    expect(await repository.findOpen('tec-1'), first);
+    expect(await db.outboxDao.listPending(), hasLength(1));
+  });
+
   test('check-out fecha a visita certa e enfileira o update', () async {
     final visit = await repository.checkIn(
       storeId: 's1',
@@ -148,18 +237,18 @@ void main() {
     expect(row!.syncedAt, isNotNull);
   });
 
-  test('migração da v2 cria a tabela de visitas sem apagar dados', () async {
-    final dir = await Directory.systemTemp.createTemp('kym_v2_');
+  test('migração da v6 cria a tabela de visitas sem apagar dados', () async {
+    final dir = await Directory.systemTemp.createTemp('kym_v6_');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/kym.sqlite');
 
-    // Banco na v2: tudo menos visits.
+    // Banco na v6: tudo menos visits.
     final old = AppDatabase.forTesting(NativeDatabase(file));
     await old.storesDao.upsert(
       StoresCompanion.insert(id: 'antiga', name: 'Antiga', qrToken: 'qr-a'),
     );
     await old.customStatement('DROP TABLE visits');
-    await old.customStatement('PRAGMA user_version = 2');
+    await old.customStatement('PRAGMA user_version = 6');
     await old.close();
 
     final upgraded = AppDatabase.forTesting(NativeDatabase(file));

@@ -7,7 +7,9 @@ abstract interface class VisitRepository {
 
   Stream<Visit?> watchOpen(String technicianId);
 
-  /// Abre uma visita nova.
+  /// Abre uma visita na loja, numa transação só: encerra antes, com o mesmo
+  /// horário, a que estiver aberta em outra loja. Se já houver uma aberta
+  /// nesta loja, devolve essa, sem gravar nada.
   Future<Visit> checkIn({
     required String storeId,
     required String technicianId,

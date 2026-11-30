@@ -53,8 +53,8 @@ class ResolveStoreVisit {
   }
 }
 
-/// Check-in na loja. O técnico tem no máximo uma visita aberta: uma visita
-/// aberta em outra loja é encerrada antes, com o horário atual.
+/// Check-in na loja. O técnico tem no máximo uma visita aberta: o repositório
+/// encerra a de outra loja e abre a nova de uma vez só.
 class CheckIn {
   CheckIn(this._visits, this._clock);
 
@@ -67,14 +67,11 @@ class CheckIn {
     required UserRole role,
   }) async {
     if (!role.canCheckIn) throw const VisitFailure(VisitFailureType.notAllowed);
-    final now = _clock.now();
-
-    final open = await _visits.findOpen(technicianId);
-    // Ler o QR de novo na mesma loja não abre uma visita duplicada.
-    if (open != null && open.storeId == storeId) return open;
-    if (open != null) await _visits.checkOut(open, now);
-
-    return _visits.checkIn(storeId: storeId, technicianId: technicianId, at: now);
+    return _visits.checkIn(
+      storeId: storeId,
+      technicianId: technicianId,
+      at: _clock.now(),
+    );
   }
 }
 

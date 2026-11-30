@@ -24,53 +24,46 @@ class VisitRepositoryImpl implements VisitRepository {
     required String storeId,
     required String technicianId,
     required DateTime at,
-  }) async {
+  }) => _db.transaction(() async {
+    // Lida dentro da transação: um check-in simultâneo espera este terminar
+    // e enxerga a visita que ele abriu.
+    final open = await _db.visitsDao.findOpenOf(technicianId);
+    if (open != null && open.storeId == storeId) return _toEntity(open);
+    if (open != null) await _close(_toEntity(open), at);
+
     final id = _idGenerator();
-    await _db.transaction<void>(() async {
-      await _db.visitsDao.insertVisit(
-        local.VisitsCompanion.insert(
-          id: id,
-          storeId: storeId,
-          technicianId: technicianId,
-          checkedInAt: at,
-        ),
-      );
-      await _db.outboxDao.enqueue(
-        operation: local.OutboxOperation.insert,
-        entity: local.OutboxEntity.visit,
-        entityId: id,
-        // O RLS só aceita a visita enviada pelo próprio técnico.
-        userId: technicianId,
-        payload: {
-          'id': id,
-          'store_id': storeId,
-          'technician_id': technicianId,
-          'checked_in_at': at.toUtc().toIso8601String(),
-        },
-      );
-    });
+    await _db.visitsDao.insertVisit(
+      local.VisitsCompanion.insert(
+        id: id,
+        storeId: storeId,
+        technicianId: technicianId,
+        checkedInAt: at,
+      ),
+    );
+    await _db.outboxDao.enqueue(
+      operation: local.OutboxOperation.insert,
+      entity: local.OutboxEntity.visit,
+      entityId: id,
+      // O RLS só aceita a visita enviada pelo próprio técnico.
+      userId: technicianId,
+      payload: {
+        'id': id,
+        'store_id': storeId,
+        'technician_id': technicianId,
+        'checked_in_at': at.toUtc().toIso8601String(),
+      },
+    );
     return Visit(
       id: id,
       storeId: storeId,
       technicianId: technicianId,
       checkedInAt: at,
     );
-  }
+  });
 
   @override
   Future<Visit> checkOut(Visit visit, DateTime at) async {
-    await _db.transaction<void>(() async {
-      final changed = await _db.visitsDao.closeVisit(visit.id, at);
-      // Já fechada (outra tela, toque duplo): não enfileira de novo.
-      if (changed == 0) return;
-      await _db.outboxDao.enqueue(
-        operation: local.OutboxOperation.update,
-        entity: local.OutboxEntity.visit,
-        entityId: visit.id,
-        userId: visit.technicianId,
-        payload: {'checked_out_at': at.toUtc().toIso8601String()},
-      );
-    });
+    await _db.transaction<void>(() => _close(visit, at));
     final row = await _db.visitsDao.findById(visit.id);
     return row == null
         ? Visit(
@@ -81,6 +74,20 @@ class VisitRepositoryImpl implements VisitRepository {
             checkedOutAt: at,
           )
         : _toEntity(row);
+  }
+
+  /// Fecha e enfileira. Chamado sempre dentro de uma transação.
+  Future<void> _close(Visit visit, DateTime at) async {
+    final changed = await _db.visitsDao.closeVisit(visit.id, at);
+    // Já fechada (outra tela, toque duplo): não enfileira de novo.
+    if (changed == 0) return;
+    await _db.outboxDao.enqueue(
+      operation: local.OutboxOperation.update,
+      entity: local.OutboxEntity.visit,
+      entityId: visit.id,
+      userId: visit.technicianId,
+      payload: {'checked_out_at': at.toUtc().toIso8601String()},
+    );
   }
 
   Visit _toEntity(local.Visit row) => Visit(

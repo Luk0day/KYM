@@ -45,6 +45,9 @@ class FakeVisitRepository implements VisitRepository {
     required DateTime at,
   }) async {
     if (writeError != null) throw writeError!;
+    final open = _openOf(technicianId);
+    if (open != null && open.storeId == storeId) return open;
+    if (open != null) await checkOut(open, at);
     final visit = Visit(
       id: 'v${++_next}',
       storeId: storeId,
