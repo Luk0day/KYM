@@ -108,6 +108,21 @@ void main() {
       expect(find.text('selo'), findsOneWidget);
     });
 
+    testWidgets('o indicador de sync fica alinhado à direita', (
+      tester,
+    ) async {
+      const badge = Key('selo');
+      await pumpPage(
+        tester,
+        syncIndicator: const SizedBox(key: badge, width: 80, height: 28),
+      );
+
+      final screenWidth = tester.view.physicalSize.width /
+          tester.view.devicePixelRatio;
+      // Margem lateral do cabeçalho: 20.
+      expect(tester.getTopRight(find.byKey(badge)).dx, screenWidth - 20);
+    });
+
     testWidgets('a quantidade é o total, mesmo buscando', (tester) async {
       await pumpPage(tester);
 

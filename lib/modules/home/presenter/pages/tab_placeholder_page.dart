@@ -26,29 +26,38 @@ class TabPlaceholderPage extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(title, style: AppTextStyles.screenTitle),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 4),
-                        Text(subtitle!, style: AppTextStyles.metadata),
+            LayoutBuilder(
+              builder: (context, constraints) => Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(title, style: AppTextStyles.screenTitle),
+                        ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 4),
+                          Text(subtitle!, style: AppTextStyles.metadata),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                if (action case final action?) ...[
-                  const SizedBox(width: 12),
-                  Flexible(child: action),
+                  if (action case final action?) ...[
+                    const SizedBox(width: 12),
+                    // Largura própria, colada à direita; com fonte grande,
+                    // no máximo metade da linha (o rótulo quebra).
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth / 2,
+                      ),
+                      child: action,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
             const SizedBox(height: 32),
             if (children.isEmpty)
