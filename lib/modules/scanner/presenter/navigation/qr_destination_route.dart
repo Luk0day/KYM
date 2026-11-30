@@ -6,5 +6,5 @@ String qrDestinationRoute(QrDestination destination) => switch (destination) {
     equipmentId,
   ),
   StoreDetailDestination(:final storeId) => HomeRoutes.loja(storeId),
-  StoreVisitDestination(:final storeId) => HomeRoutes.visita(storeId),
+  StoreVisitDestination(:final storeId) => HomeRoutes.visitaCheckIn(storeId),
 };

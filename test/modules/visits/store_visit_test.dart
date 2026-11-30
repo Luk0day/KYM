@@ -37,13 +37,17 @@ void main() {
 
   tearDown(() => visits.close());
 
-  StoreVisitController controller({UserRole role = UserRole.tecnico}) {
+  StoreVisitController controller({
+    UserRole role = UserRole.tecnico,
+    StoreVisitEntry entry = StoreVisitEntry.qrCode,
+  }) {
     final c = StoreVisitController(
       ResolveStoreVisit(stores, visits),
       CheckIn(visits, clock),
       CheckOut(visits, clock),
       technicianId: 'tec',
       role: role,
+      entry: entry,
     );
     addTearDown(c.dispose);
     return c;
@@ -155,6 +159,81 @@ void main() {
       expect(c.status, StoreVisitStatus.error);
     });
 
+    group('pelo botão de check-out', () {
+      test('visita aberta nesta loja pergunta e encerra', () async {
+        await openAt('1');
+        final c = controller(entry: StoreVisitEntry.checkOut);
+
+        await c.start('1');
+        expect(c.status, StoreVisitStatus.confirmCheckOut);
+
+        await c.confirmCheckOut();
+        expect(c.status, StoreVisitStatus.checkedOut);
+      });
+
+      test('sem visita aberta nunca faz check-in, nem tentando de novo',
+          () async {
+        final c = controller(entry: StoreVisitEntry.checkOut);
+
+        await c.start('1');
+        expect(c.status, StoreVisitStatus.noOpenVisit);
+
+        c.retry();
+        await pumpEventQueue();
+        expect(c.status, StoreVisitStatus.noOpenVisit);
+        expect(visits.visits, isEmpty);
+      });
+
+      test('visita aberta em outra loja não oferece a troca', () async {
+        await openAt('2');
+        final c = controller(entry: StoreVisitEntry.checkOut);
+
+        await c.start('1');
+        await c.confirmSwitch();
+
+        expect(c.status, StoreVisitStatus.noOpenVisit);
+        expect(visits.visits.single.storeId, '2');
+        expect(visits.visits.single.isOpen, isTrue);
+      });
+
+      test('duas telas empilhadas: a segunda não faz check-in', () async {
+        await openAt('1');
+        final below = controller(entry: StoreVisitEntry.checkOut);
+        final top = controller(entry: StoreVisitEntry.checkOut);
+        await below.start('1');
+        await top.start('1');
+
+        await top.confirmCheckOut();
+        await below.confirmCheckOut();
+
+        expect(top.status, StoreVisitStatus.checkedOut);
+        expect(below.status, StoreVisitStatus.noOpenVisit);
+        expect(visits.visits, hasLength(1));
+      });
+    });
+
+    test('QR que virou check-out não faz check-in ao tentar de novo', () async {
+      await openAt('1');
+      final c = controller();
+      await c.start('1');
+      visits.writeError = StateError('disco');
+      await c.confirmCheckOut();
+      expect(c.status, StoreVisitStatus.error);
+
+      // Encerrada por outra tela antes do "Tentar novamente".
+      visits.writeError = null;
+      await CheckOut(visits, clock)(
+        storeId: '1',
+        technicianId: 'tec',
+        role: UserRole.tecnico,
+      );
+      c.retry();
+      await pumpEventQueue();
+
+      expect(c.status, StoreVisitStatus.noOpenVisit);
+      expect(visits.visits, hasLength(1));
+    });
+
     test('dispose durante o check-in não notifica', () async {
       final c = StoreVisitController(
         ResolveStoreVisit(stores, visits),
@@ -162,6 +241,7 @@ void main() {
         CheckOut(visits, clock),
         technicianId: 'tec',
         role: UserRole.tecnico,
+        entry: StoreVisitEntry.qrCode,
       );
       final pending = c.start('1');
       c.dispose();
@@ -216,7 +296,7 @@ void main() {
               key: UniqueKey(),
               storeId: storeId,
               controller: c,
-              clock: () => clock.value,
+              clock: clock,
               onDone: () => events.add('done'),
               onOpenStore: () => events.add('store'),
             ),
@@ -276,6 +356,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Check-in na Loja Centro às 14:02'), findsOneWidget);
+    });
+
+    testWidgets('check-out sem visita aberta avisa e só fecha', (tester) async {
+      final handle = tester.ensureSemantics();
+      final result = await pump(
+        tester,
+        controller(entry: StoreVisitEntry.checkOut),
+      );
+
+      expect(find.text(visitNoOpenMessage), findsOneWidget);
+      expect(find.text('Tentar novamente'), findsNothing);
+      await _expectAccessible(tester);
+      handle.dispose();
+
+      await tester.tap(find.text('Fechar'));
+      expect(result.events, ['done']);
+      expect(visits.visits, isEmpty);
     });
 
     testWidgets('loja inexistente e erro', (tester) async {

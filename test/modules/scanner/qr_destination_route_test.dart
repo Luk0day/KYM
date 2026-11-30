@@ -22,7 +22,7 @@ void main() {
   test('QR da loja do técnico abre o check-in/check-out (B33)', () {
     expect(
       qrDestinationRoute(const StoreVisitDestination('s1')),
-      HomeRoutes.visita('s1'),
+      HomeRoutes.visitaCheckIn('s1'),
     );
   });
 

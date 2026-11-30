@@ -6,6 +6,15 @@ import '../../domain/entities/visit.dart';
 import '../../domain/entities/visit_action.dart';
 import '../../domain/usecases/visit_usecases.dart';
 
+/// Por onde a tela foi aberta.
+enum StoreVisitEntry {
+  /// Leitura do QR da loja: a prova de presença, única que permite check-in.
+  qrCode,
+
+  /// Botão de check-out: nunca faz check-in.
+  checkOut,
+}
+
 enum StoreVisitStatus {
   loading,
 
@@ -24,12 +33,15 @@ enum StoreVisitStatus {
   /// Visita aberta em outra loja: pergunta se encerra e faz o check-in aqui.
   confirmSwitch,
 
+  /// Check-out pedido sem visita aberta nesta loja.
+  noOpenVisit,
+
   notFound,
   error,
 }
 
-/// Tela aberta pela leitura do QR da loja: faz o check-in na hora ou pergunta
-/// antes de encerrar uma visita.
+/// Pela leitura do QR da loja, faz o check-in na hora ou pergunta antes de
+/// encerrar uma visita. Pelo botão de check-out, só encerra.
 class StoreVisitController extends ChangeNotifier {
   StoreVisitController(
     this._resolve,
@@ -37,6 +49,7 @@ class StoreVisitController extends ChangeNotifier {
     this._checkOut, {
     required this.technicianId,
     required this.role,
+    required this._entry,
   });
 
   final ResolveStoreVisit _resolve;
@@ -44,6 +57,10 @@ class StoreVisitController extends ChangeNotifier {
   final CheckOut _checkOut;
   final String technicianId;
   final UserRole role;
+
+  /// Deixa de ser [StoreVisitEntry.qrCode] quando a leitura vira check-out:
+  /// tentar de novo depois disso não pode fazer check-in.
+  StoreVisitEntry _entry;
 
   StoreVisitStatus _status = StoreVisitStatus.loading;
   String? _storeId;
@@ -79,21 +96,21 @@ class StoreVisitController extends ChangeNotifier {
       _action = action;
       _store = action.store;
       switch (action) {
-        case VisitCheckIn():
-          await _doCheckIn();
         case VisitCheckOut(:final visit):
+          _entry = StoreVisitEntry.checkOut;
           _visit = visit;
           _set(StoreVisitStatus.confirmCheckOut);
+        case VisitCheckIn() || VisitSwitchStore()
+            when _entry == StoreVisitEntry.checkOut:
+          _set(StoreVisitStatus.noOpenVisit);
+        case VisitCheckIn():
+          await _doCheckIn();
         case VisitSwitchStore(:final openVisit):
           _visit = openVisit;
           _set(StoreVisitStatus.confirmSwitch);
       }
     } on VisitFailure catch (failure) {
-      _set(
-        failure.type == VisitFailureType.storeNotFound
-            ? StoreVisitStatus.notFound
-            : StoreVisitStatus.error,
-      );
+      _fail(failure);
     } catch (_) {
       _set(StoreVisitStatus.error);
     }
@@ -110,6 +127,8 @@ class StoreVisitController extends ChangeNotifier {
         role: role,
       );
       _set(StoreVisitStatus.checkedOut);
+    } on VisitFailure catch (failure) {
+      _fail(failure);
     } catch (_) {
       _set(StoreVisitStatus.error);
     }
@@ -143,6 +162,12 @@ class StoreVisitController extends ChangeNotifier {
       _set(StoreVisitStatus.error);
     }
   }
+
+  void _fail(VisitFailure failure) => _set(switch (failure.type) {
+    VisitFailureType.storeNotFound => StoreVisitStatus.notFound,
+    VisitFailureType.noOpenVisit => StoreVisitStatus.noOpenVisit,
+    VisitFailureType.notAllowed => StoreVisitStatus.error,
+  });
 
   void _set(StoreVisitStatus status) {
     _status = status;

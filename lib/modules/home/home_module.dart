@@ -22,6 +22,7 @@ import '../stores/presenter/controllers/stores_controller.dart';
 import '../stores/presenter/pages/store_detail_page.dart';
 import '../scanner/scanner_routes.dart';
 import '../stores/presenter/pages/stores_page.dart';
+import '../visits/domain/services/visit_clock.dart';
 import '../visits/domain/usecases/visit_usecases.dart';
 import '../visits/presenter/controllers/current_visit_controller.dart';
 import '../visits/presenter/controllers/store_visit_controller.dart';
@@ -68,8 +69,60 @@ class HomeModule extends Module {
     return null;
   }
 
+  /// Fecha a visita e mostra os detalhes da loja. Se eles já estão embaixo (o
+  /// check-in começou lá), só volta, sem empilhar a mesma tela.
+  static void _openStore(BuildContext context, String storeId) {
+    final store = HomeRoutes.loja(storeId);
+    String? below;
+    context.popUntil((state) {
+      if (HomeRoutes.isVisita(state.uri.path)) return false;
+      below = state.uri.path;
+      return true;
+    });
+    if (below != store) context.pushNamed(store);
+  }
+
+  static void _visitRoute(
+    ModularContext c,
+    String path,
+    StoreVisitEntry entry,
+  ) => c.route(
+    path,
+    guards: [_visitGuard],
+    provide: (scoped) {
+      scoped.addChangeNotifier<StoreVisitController>(
+        (ResolveStoreVisit resolve, CheckIn checkIn, CheckOut checkOut) {
+          final user = _currentUser();
+          return StoreVisitController(
+            resolve,
+            checkIn,
+            checkOut,
+            technicianId: user.id,
+            role: user.role,
+            entry: entry,
+          );
+        },
+      );
+    },
+    child: (context, state) {
+      final storeId = state.params['id']!;
+      return StoreVisitPage(
+        storeId: storeId,
+        controller: context.read<StoreVisitController>(),
+        clock: inject<VisitClock>(),
+        onDone: () => context.pop(),
+        onOpenStore: () => _openStore(context, storeId),
+      );
+    },
+  );
+
   @override
   void register(ModularContext c) {
+    // Visita (B33): a entrada pelo QR é separada da do check-out, que nunca
+    // faz check-in.
+    _visitRoute(c, HomeRoutes.visitaCheckInPath, StoreVisitEntry.qrCode);
+    _visitRoute(c, HomeRoutes.visitaCheckOutPath, StoreVisitEntry.checkOut);
+
     c
       // Detalhe da loja (B26): por cima da casca, com voltar.
       ..route(
@@ -105,36 +158,9 @@ class HomeModule extends Module {
                 context.pushNamed(HomeRoutes.equipamento(equipment.id)),
             // O check-in exige ler o QR da loja (prova de presença).
             onCheckIn: () => context.pushNamed(ScannerRoutes.root),
-            onCheckOut: () => context.pushNamed(HomeRoutes.visita(storeId)),
-          );
-        },
-      )
-      // Check-in e check-out (B33), aberto pela leitura do QR da loja.
-      ..route(
-        HomeRoutes.visitaPath,
-        guards: [_visitGuard],
-        provide: (scoped) {
-          scoped.addChangeNotifier<StoreVisitController>(
-            (ResolveStoreVisit resolve, CheckIn checkIn, CheckOut checkOut) {
-              final user = _currentUser();
-              return StoreVisitController(
-                resolve,
-                checkIn,
-                checkOut,
-                technicianId: user.id,
-                role: user.role,
-              );
-            },
-          );
-        },
-        child: (context, state) {
-          final storeId = state.params['id']!;
-          return StoreVisitPage(
-            storeId: storeId,
-            controller: context.read<StoreVisitController>(),
-            onDone: () => context.pop(),
-            onOpenStore: () =>
-                context.popAndPushNamed(HomeRoutes.loja(storeId)),
+            onCheckOut: () =>
+                context.pushNamed(HomeRoutes.visitaCheckOut(storeId)),
+            visitClock: inject<VisitClock>(),
           );
         },
       )

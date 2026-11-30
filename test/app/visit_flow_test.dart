@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -11,12 +12,14 @@ import 'package:kym/app/database/seed/fake_data_seeder.dart';
 import 'package:kym/modules/auth/infra/datasources/fake_auth_datasource.dart';
 import 'package:kym/modules/home/home_routes.dart';
 import 'package:kym/modules/home/presenter/pages/shell_page.dart';
+import 'package:kym/modules/scanner/scanner_routes.dart';
 import 'package:kym/modules/stores/presenter/pages/store_detail_page.dart';
 import 'package:kym/modules/visits/domain/services/visit_clock.dart';
 import 'package:kym/modules/visits/presenter/pages/store_visit_page.dart';
 
 /// Loja Shopping do seed (sem mapa, que não roda em teste).
 const _shopping = '00000000-0000-4000-8000-0000000000a3';
+const _boaViagem = '00000000-0000-4000-8000-0000000000a2';
 const _shoppingQr = 'kym:1:S:00000000-0000-4000-8000-0000000001a3';
 const _boaViagemQr = 'kym:1:S:00000000-0000-4000-8000-0000000001a2';
 
@@ -160,15 +163,89 @@ void main() {
     await _closeApp(tester);
   });
 
-  testWidgets('lojista não abre a rota de visita', (tester) async {
-    await _signIn(tester, 'lojista@kym.test', _Clock());
-
+  testWidgets('check-in começado nos detalhes volta para eles, sem duplicar', (
+    tester,
+  ) async {
+    await _signIn(tester, 'tecnico@kym.test', _Clock());
     tester
         .element(find.byType(ShellPage))
-        .navigate(HomeRoutes.visita(_shopping));
-    await tester.pumpAndSettle();
+        .pushNamed(HomeRoutes.loja(_shopping));
+    await _settle(tester);
 
+    await _tap(tester, checkInLabel);
+    _detect(_shoppingQr);
+    await _settle(tester);
+    expect(find.text('Check-in na Loja Shopping às 14:02'), findsOneWidget);
+
+    await _tap(tester, 'Ver detalhes da loja');
     expect(find.byType(StoreVisitPage), findsNothing);
+    expect(
+      find.byType(StoreDetailPage, skipOffstage: false),
+      findsOneWidget,
+    );
+
+    tester.element(find.byType(StoreDetailPage)).pop();
+    await _settle(tester);
+    expect(find.byType(StoreDetailPage), findsNothing);
+    expect(find.byType(ShellPage), findsOneWidget);
+    await _closeApp(tester);
+  });
+
+  testWidgets('QR de outra loja lido nos detalhes abre a loja lida', (
+    tester,
+  ) async {
+    final db = await _signIn(tester, 'tecnico@kym.test', _Clock());
+    // Parte da Boa Viagem (sem coordenadas, para não abrir o mapa); o QR lido
+    // é o da Shopping.
+    await tester.runAsync(
+      () => (db.update(db.stores)..where((s) => s.id.equals(_boaViagem))).write(
+        const StoresCompanion(latitude: Value(null), longitude: Value(null)),
+      ),
+    );
+    tester
+        .element(find.byType(ShellPage))
+        .pushNamed(HomeRoutes.loja(_boaViagem));
+    await _settle(tester);
+    tester.element(find.byType(StoreDetailPage)).pushNamed(ScannerRoutes.root);
+    await _settle(tester);
+    _detect(_shoppingQr);
+    await _settle(tester);
+
+    await _tap(tester, 'Ver detalhes da loja');
+
+    final pages = tester.widgetList<StoreDetailPage>(
+      find.byType(StoreDetailPage, skipOffstage: false),
+    );
+    expect(pages.map((p) => p.storeId), [_boaViagem, _shopping]);
+    await _closeApp(tester);
+  });
+
+  testWidgets('a rota de check-out sem visita aberta não faz check-in', (
+    tester,
+  ) async {
+    final db = await _signIn(tester, 'tecnico@kym.test', _Clock());
+    tester
+        .element(find.byType(ShellPage))
+        .pushNamed(HomeRoutes.visitaCheckOut(_shopping));
+    await _settle(tester);
+
+    expect(find.text(visitNoOpenMessage), findsOneWidget);
+    expect(await _outbox(tester, db), isEmpty);
+    await _closeApp(tester);
+  });
+
+  testWidgets('lojista não abre as rotas de visita', (tester) async {
+    await _signIn(tester, 'lojista@kym.test', _Clock());
+
+    for (final route in [
+      HomeRoutes.visitaCheckIn(_shopping),
+      HomeRoutes.visitaCheckOut(_shopping),
+    ]) {
+      tester.element(find.byType(ShellPage)).navigate(route);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StoreVisitPage), findsNothing, reason: route);
+    }
     await _closeApp(tester);
   });
 }

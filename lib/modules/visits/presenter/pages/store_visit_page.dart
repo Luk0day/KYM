@@ -4,16 +4,20 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../shared/presenter/widgets/kym_banner.dart';
 import '../../../../shared/presenter/widgets/kym_button.dart';
+import '../../domain/services/visit_clock.dart';
 import '../controllers/store_visit_controller.dart';
 import '../utils/visit_time.dart';
 
 const String visitStoreNotFoundMessage =
     'Loja não encontrada no aparelho. Sincronize os dados e tente de novo.';
+const String visitNoOpenMessage =
+    'Não há visita aberta nesta loja. Para fazer check-in, leia o QR da loja.';
 const String visitErrorMessage =
     'Não foi possível registrar a visita. Tente novamente.';
 
-/// Aberta pela leitura do QR da loja (B32) pelo técnico: check-in na hora,
-/// ou confirmação antes de encerrar uma visita.
+/// Aberta pelo técnico, pela leitura do QR da loja (B32): check-in na hora ou
+/// confirmação antes de encerrar uma visita. Pelo botão de check-out dos
+/// detalhes da loja, só a confirmação.
 class StoreVisitPage extends StatefulWidget {
   const StoreVisitPage({
     super.key,
@@ -21,7 +25,7 @@ class StoreVisitPage extends StatefulWidget {
     required this.controller,
     required this.onDone,
     required this.onOpenStore,
-    this.clock = DateTime.now,
+    required this.clock,
   });
 
   final String storeId;
@@ -30,10 +34,11 @@ class StoreVisitPage extends StatefulWidget {
   /// Fecha a tela (concluir ou cancelar).
   final VoidCallback onDone;
 
-  /// Troca esta tela pelos detalhes da loja.
+  /// Fecha esta tela e mostra os detalhes da loja.
   final VoidCallback onOpenStore;
 
-  final DateTime Function() clock;
+  /// O mesmo relógio do check-in, para "hoje" valer o mesmo nos dois.
+  final VisitClock clock;
 
   @override
   State<StoreVisitPage> createState() => _StoreVisitPageState();
@@ -48,7 +53,7 @@ class _StoreVisitPageState extends State<StoreVisitPage> {
     _controller.start(widget.storeId);
   }
 
-  String _time(DateTime at) => visitTime(at, widget.clock());
+  String _time(DateTime at) => visitTime(at, widget.clock.now());
 
   @override
   Widget build(BuildContext context) {
@@ -156,6 +161,11 @@ class _StoreVisitPageState extends State<StoreVisitPage> {
               onPressed: widget.onDone,
             ),
           ],
+        );
+      case StoreVisitStatus.noOpenVisit:
+        return _Failure(
+          message: visitNoOpenMessage,
+          action: KymButton(label: 'Fechar', onPressed: widget.onDone),
         );
       case StoreVisitStatus.notFound:
         return _Failure(

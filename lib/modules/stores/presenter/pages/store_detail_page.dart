@@ -10,6 +10,7 @@ import '../../../../shared/presenter/widgets/kym_in_service_badge.dart';
 import '../../../equipment/domain/entities/equipment.dart';
 import '../../../equipment/presenter/controllers/equipment_list_controller.dart';
 import '../../../equipment/presenter/widgets/equipment_list.dart';
+import '../../../visits/domain/services/visit_clock.dart';
 import '../../../visits/presenter/controllers/current_visit_controller.dart';
 import '../../../visits/presenter/utils/visit_time.dart';
 import '../../domain/entities/store.dart';
@@ -38,6 +39,7 @@ class StoreDetailPage extends StatefulWidget {
     this.visitController,
     this.onCheckOut,
     this.onCheckIn,
+    this.visitClock = const VisitClock(),
   });
 
   final String storeId;
@@ -56,6 +58,9 @@ class StoreDetailPage extends StatefulWidget {
   final CurrentVisitController? visitController;
 
   final VoidCallback? onCheckOut;
+
+  /// Diz se o selo mostra só a hora (hoje) ou também a data.
+  final VisitClock visitClock;
 
   @override
   State<StoreDetailPage> createState() => _StoreDetailPageState();
@@ -95,6 +100,7 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
                     visitController: widget.visitController,
                     onCheckIn: widget.onCheckIn,
                     onCheckOut: widget.onCheckOut,
+                    clock: widget.visitClock,
                   ),
               ],
             );
@@ -136,12 +142,14 @@ class _VisitFooter extends StatelessWidget {
     required this.visitController,
     required this.onCheckIn,
     required this.onCheckOut,
+    required this.clock,
   });
 
   final String storeId;
   final CurrentVisitController? visitController;
   final VoidCallback? onCheckIn;
   final VoidCallback? onCheckOut;
+  final VisitClock clock;
 
   Widget _build(BuildContext context) {
     final open = visitController?.openAt(storeId);
@@ -159,7 +167,7 @@ class _VisitFooter extends StatelessWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: KymInServiceBadge(
-            since: visitTime(open.checkedInAt, DateTime.now()),
+            since: visitTime(open.checkedInAt, clock.now()),
           ),
         ),
         const SizedBox(height: 10),

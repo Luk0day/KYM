@@ -11,7 +11,8 @@ abstract final class HomeRoutes {
   static const String perfilPath = '/perfil';
   static const String lojaPath = '/lojas/:id';
   static const String equipamentoPath = '/equipamentos/:id';
-  static const String visitaPath = '/visitas/:id';
+  static const String visitaCheckInPath = '/visitas/:id/check-in';
+  static const String visitaCheckOutPath = '/visitas/:id/check-out';
 
   static const String painel = '$root$painelPath';
   static const String lojas = '$root$lojasPath';
@@ -25,8 +26,16 @@ abstract final class HomeRoutes {
   /// Detalhe do equipamento por id. A B32 redireciona o QR para esta rota.
   static String equipamento(String id) => '$root/equipamentos/$id';
 
-  /// Check-in ou check-out do técnico na loja [storeId] (B33).
-  static String visita(String storeId) => '$root/visitas/$storeId';
+  /// Visita do técnico na loja [storeId] (B33), só pela leitura do QR: faz o
+  /// check-in.
+  static String visitaCheckIn(String storeId) =>
+      '$root/visitas/$storeId/check-in';
+
+  /// Check-out da visita aberta na loja [storeId] (B33). Nunca faz check-in.
+  static String visitaCheckOut(String storeId) =>
+      '$root/visitas/$storeId/check-out';
+
+  static bool isVisita(String path) => path.startsWith('$root/visitas/');
 
   static String of(AppDestination destination) => switch (destination) {
     AppDestination.painel => painel,
