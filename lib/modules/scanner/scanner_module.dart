@@ -7,13 +7,13 @@ import '../auth/presenter/guards/role_guard.dart';
 import '../home/home_routes.dart';
 import 'domain/services/app_settings_service.dart';
 import 'domain/services/scan_feedback.dart';
-import 'domain/services/scanned_code_handler.dart';
 import 'domain/usecases/open_app_settings.dart';
 import 'domain/usecases/process_scanned_code.dart';
+import 'domain/usecases/resolve_qr_code.dart';
 import 'external/services/device_scan_feedback.dart';
 import 'external/services/permission_handler_app_settings_service.dart';
-import 'infra/services/pending_scanned_code_handler.dart';
 import 'presenter/controllers/scanner_controller.dart';
+import 'presenter/navigation/qr_destination_route.dart';
 import 'presenter/pages/scanner_page.dart';
 import 'presenter/widgets/scanner_camera_builder.dart';
 import 'scanner_routes.dart';
@@ -38,8 +38,9 @@ class ScannerModule extends Module {
       ..addLazySingleton<AppSettingsService>(
         () => PermissionHandlerAppSettingsService(),
       )
-      // B32 troca este registro pelo tratamento que redireciona.
-      ..addLazySingleton<ScannedCodeHandler>(() => PendingScannedCodeHandler())
+      // Usa StoreRepository e EquipmentRepository do AppModule e o
+      // StoreSyncTrigger do StoresModule.
+      ..addLazySingleton<ResolveQrCode>(ResolveQrCode.new)
       ..addLazySingleton<ProcessScannedCode>(ProcessScannedCode.new)
       ..addLazySingleton<OpenAppSettings>(OpenAppSettings.new)
       ..route(
@@ -53,10 +54,20 @@ class ScannerModule extends Module {
         ],
         // O controller vive só enquanto o leitor estiver aberto.
         provide: (scoped) {
-          scoped.addChangeNotifier<ScannerController>(ScannerController.new);
+          scoped.addChangeNotifier<ScannerController>(
+            (ProcessScannedCode process, OpenAppSettings settings) =>
+                ScannerController(
+                  process,
+                  settings,
+                  _currentRole() ?? UserRole.lojista,
+                ),
+          );
         },
         child: (context, _) => ScannerPage(
           onBack: () => context.pop(),
+          // Substitui o leitor: voltar do destino leva à aba de antes.
+          onRedirect: (destination) =>
+              context.popAndPushNamed(qrDestinationRoute(destination)),
           showStoreLegend: _currentRole()?.canScanStoreQr ?? false,
           cameraBuilder: cameraBuilder,
         ),

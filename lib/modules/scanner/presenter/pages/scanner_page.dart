@@ -5,8 +5,9 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../shared/presenter/widgets/kym_banner.dart';
-import '../../../../shared/presenter/widgets/kym_button.dart';
+import '../../domain/entities/qr_resolution.dart';
 import '../controllers/scanner_controller.dart';
+import '../utils/qr_rejection_message.dart';
 import '../widgets/scanner_camera_builder.dart';
 import '../widgets/scanner_camera_view.dart';
 
@@ -14,12 +15,16 @@ class ScannerPage extends StatefulWidget {
   const ScannerPage({
     super.key,
     required this.onBack,
+    required this.onRedirect,
     required this.showStoreLegend,
     this.controller,
     this.cameraBuilder,
   });
 
   final VoidCallback onBack;
+
+  /// Chamado uma vez quando o QR lido leva a uma tela.
+  final ValueChanged<QrDestination> onRedirect;
 
   /// A legenda do QR da loja é só do técnico (check-in e check-out).
   final bool showStoreLegend;
@@ -35,11 +40,26 @@ class ScannerPage extends StatefulWidget {
 
 class _ScannerPageState extends State<ScannerPage> {
   late final ScannerController _controller;
+  bool _redirected = false;
 
   @override
   void initState() {
     super.initState();
     _controller = widget.controller ?? context.read<ScannerController>();
+    _controller.addListener(_redirectWhenResolved);
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_redirectWhenResolved);
+    super.dispose();
+  }
+
+  void _redirectWhenResolved() {
+    final destination = _controller.destination;
+    if (_redirected || destination == null) return;
+    _redirected = true;
+    widget.onRedirect(destination);
   }
 
   Widget _buildCamera(BuildContext context, bool active) {
@@ -81,9 +101,7 @@ class _ScannerPageState extends State<ScannerPage> {
         listenable: _controller,
         builder: (context, _) => Column(
           children: [
-            Expanded(
-              child: _buildCamera(context, _controller.isCameraActive),
-            ),
+            Expanded(child: _buildCamera(context, _controller.isCameraActive)),
             _InfoPanel(
               controller: _controller,
               showStoreLegend: widget.showStoreLegend,
@@ -104,7 +122,7 @@ class _InfoPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.sizeOf(context).height * 0.5;
-    final handled = controller.status == ScannerStatus.handled;
+    final rejection = controller.rejection;
 
     return Container(
       width: double.infinity,
@@ -119,17 +137,15 @@ class _InfoPanel extends StatelessWidget {
         top: false,
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: handled
-              ? _HandledContent(
-                  code: controller.lastCode ?? '',
-                  onReadAgain: controller.resume,
-                )
-              : _LegendContent(
-                  showStoreLegend: showStoreLegend,
-                  failed: controller.lastReadFailed,
-                  settingsFailed: controller.settingsFailed,
-                  processing: controller.status == ScannerStatus.processing,
-                ),
+          child: _LegendContent(
+            showStoreLegend: showStoreLegend,
+            rejectionMessage: rejection == null
+                ? null
+                : qrRejectionMessage(rejection),
+            failed: controller.lastReadFailed,
+            settingsFailed: controller.settingsFailed,
+            processing: controller.status != ScannerStatus.scanning,
+          ),
         ),
       ),
     );
@@ -139,12 +155,14 @@ class _InfoPanel extends StatelessWidget {
 class _LegendContent extends StatelessWidget {
   const _LegendContent({
     required this.showStoreLegend,
+    required this.rejectionMessage,
     required this.failed,
     required this.settingsFailed,
     required this.processing,
   });
 
   final bool showStoreLegend;
+  final String? rejectionMessage;
   final bool failed;
   final bool settingsFailed;
   final bool processing;
@@ -155,11 +173,16 @@ class _LegendContent extends StatelessWidget {
         ? 'da loja ou do equipamento'
         : 'do equipamento';
 
+    final rejection = rejectionMessage;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (failed) ...[
+        if (rejection != null) ...[
+          KymBanner(message: rejection),
+          const SizedBox(height: 16),
+        ] else if (failed) ...[
           const KymBanner(
             message: 'Não foi possível tratar este código. Tente ler de novo.',
           ),
@@ -231,44 +254,6 @@ class _LegendItem extends StatelessWidget {
             style: AppTextStyles.body.copyWith(color: AppColors.darkText),
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _HandledContent extends StatelessWidget {
-  const _HandledContent({required this.code, required this.onReadAgain});
-
-  final String code;
-  final VoidCallback onReadAgain;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Código lido',
-                style: AppTextStyles.cardTitle.copyWith(
-                  color: AppColors.darkText,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                code,
-                style: AppTextStyles.body.copyWith(color: AppColors.darkText),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        KymButton(label: 'Ler outro código', onPressed: onReadAgain),
       ],
     );
   }
