@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import '../services/connectivity_monitor.dart';
 import '../services/sync_gateway.dart';
@@ -35,7 +36,18 @@ class SyncOnReconnect {
         _cancelPending();
         _pending = Timer(delay, () {
           _pending = null;
-          unawaited(_gateway.syncNow());
+          // Erro inesperado (Drift, por exemplo) não pode virar exceção
+          // solta na zona; o indicador segue pelo estado do serviço.
+          unawaited(
+            _gateway.syncNow().catchError(
+              (Object error, StackTrace stack) => developer.log(
+                'falha ao sincronizar na volta da rede',
+                name: 'kym.sync',
+                error: error,
+                stackTrace: stack,
+              ),
+            ),
+          );
         });
       }
     });

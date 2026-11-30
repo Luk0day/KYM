@@ -48,8 +48,8 @@ class SyncStatus {
   /// Operações recusadas pelo servidor.
   final int failedCount;
 
-  /// Quando a última rodada chegou ao servidor. Nulo se ainda não chegou
-  /// nesta sessão.
+  /// Quando terminou a última rodada bem-sucedida (chegou ao servidor e nada
+  /// foi recusado). Nulo se ainda não houve nesta sessão.
   final DateTime? lastSuccessAt;
 
   /// A última baixada parou com erro do servidor.
