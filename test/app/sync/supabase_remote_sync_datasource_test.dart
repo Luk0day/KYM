@@ -109,6 +109,23 @@ void main() {
       );
     });
 
+    test('ordem que não volta no update (reatribuída ou apagada) é conflito',
+        () async {
+      respond = (_) async => jsonResponse([], 200);
+
+      await expectLater(
+        dataSource.push(
+          const RemoteOperation(
+            kind: RemoteOperationKind.update,
+            table: 'maintenance_orders',
+            id: 'o1',
+            data: {'status': 'em_andamento'},
+          ),
+        ),
+        throwsA(isA<SyncConflictException>()),
+      );
+    });
+
     test('atualização sem colunas não chama o servidor', () async {
       await dataSource.push(
         const RemoteOperation(

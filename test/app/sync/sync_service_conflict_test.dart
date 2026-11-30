@@ -19,17 +19,22 @@ void main() {
   final now = DateTime(2026, 11, 29, 12);
 
   /// Faz o servidor de mentira se comportar como o trigger
-  /// `guard_closed_order`: recusa update de ordem concluída ou cancelada.
+  /// `guard_closed_order`: recusa update de ordem concluída ou cancelada,
+  /// menos o reenvio do que já está gravado (as datas de execução e o
+  /// `updated_at` ficam fora da comparação).
   void guardClosedOrders() {
+    const ignored = {'id', 'started_at', 'completed_at', 'updated_at'};
     remote.onPush = (op) {
       if (op.table != 'maintenance_orders' ||
           op.kind != RemoteOperationKind.update) {
         return;
       }
-      final status = remote.rows['maintenance_orders']?[op.id]?['status'];
-      if (status == 'concluida' || status == 'cancelada') {
-        throw SyncConflictException('a ordem ${op.id} está $status');
-      }
+      final row = remote.rows['maintenance_orders']?[op.id];
+      final status = row?['status'];
+      if (status != 'concluida' && status != 'cancelada') return;
+      final changes = op.data.entries.where((e) => !ignored.contains(e.key));
+      if (changes.every((e) => row![e.key] == e.value)) return;
+      throw SyncConflictException('a ordem ${op.id} está $status');
     };
   }
 
@@ -166,7 +171,7 @@ void main() {
     await seed();
     remote.serverUpsert(
       'maintenance_orders',
-      serverOrder('o1', 'e1', 's1', status: 'concluida'),
+      serverOrder('o1', 'e1', 's1', status: 'cancelada'),
     );
     await localChange(OrderStatus.emAndamento);
     await localChange(OrderStatus.concluida);
@@ -207,6 +212,72 @@ void main() {
     expect(result.sent, 1);
     expect(remote.rows['maintenance_orders']!['o1']!['status'], 'concluida');
     expect(await db.syncConflictsDao.watchActive().first, isEmpty);
+  });
+
+  test('concluir offline uma ordem que o gestor já concluiu não é conflito',
+      () async {
+    await seed();
+    remote.serverUpsert(
+      'maintenance_orders',
+      serverOrder('o1', 'e1', 's1', status: 'concluida'),
+    );
+    await localChange(OrderStatus.concluida);
+    guardClosedOrders();
+
+    final result = await service.sync();
+
+    expect(result.conflicts, 0);
+    expect(result.sent, 1);
+    expect(await db.syncConflictsDao.watchActive().first, isEmpty);
+  });
+
+  test('reenvio depois de a resposta se perder não é conflito', () async {
+    await seed();
+    await localChange(OrderStatus.concluida);
+    guardClosedOrders();
+    // O servidor grava a conclusão, mas a resposta não chega ao aparelho.
+    var lost = false;
+    remote.afterApply = (op) {
+      if (lost) return;
+      lost = true;
+      throw const SyncNetworkException('resposta perdida');
+    };
+
+    final first = await service.sync();
+    expect(first.interrupted, isTrue);
+    expect(remote.rows['maintenance_orders']!['o1']!['status'], 'concluida');
+
+    final second = await service.sync();
+
+    expect(second.conflicts, 0);
+    expect(second.sent, 1);
+    expect(await db.syncConflictsDao.watchActive().first, isEmpty);
+    expect(await db.outboxDao.listUnsent(), isEmpty);
+  });
+
+  test('ordem reatribuída a outro técnico é conflito e sai do aparelho',
+      () async {
+    await seed();
+    await localChange(OrderStatus.concluida);
+    // O gestor passa a ordem para outro técnico: a RLS a esconde deste, e o
+    // update volta sem linhas (o datasource real traduz isso em conflito).
+    remote.rows['maintenance_orders']!.remove('o1');
+    remote.onPush = (op) {
+      if (op.table == 'maintenance_orders' &&
+          op.kind == RemoteOperationKind.update &&
+          remote.rows['maintenance_orders']![op.id] == null) {
+        throw const SyncConflictException('ordem indisponível');
+      }
+    };
+
+    final result = await service.sync();
+
+    expect(result.conflicts, 1);
+    expect(result.failed, 0);
+    expect(result.nextRetryAt, isNull);
+    expect(await db.maintenanceOrdersDao.findById('o1'), isNull);
+    final conflicts = await db.syncConflictsDao.watchActive().first;
+    expect(conflicts.single.label, 'Freezer e1 · Loja Centro');
   });
 
   test('o pedido de reconciliação sobrevive ao app fechar antes da '
