@@ -13,6 +13,7 @@ abstract final class HomeRoutes {
   static const String equipamentoPath = '/equipamentos/:id';
   static const String visitaCheckInPath = '/visitas/:id/check-in';
   static const String visitaCheckOutPath = '/visitas/:id/check-out';
+  static const String qrCodesLojaPath = '/qr-codes/:id';
 
   static const String painel = '$root$painelPath';
   static const String lojas = '$root$lojasPath';
@@ -25,6 +26,9 @@ abstract final class HomeRoutes {
 
   /// Detalhe do equipamento por id. A B32 redireciona o QR para esta rota.
   static String equipamento(String id) => '$root/equipamentos/$id';
+
+  /// QR Codes de uma loja (gestor), por cima da casca.
+  static String qrCodesLoja(String id) => '$qrCodes/$id';
 
   /// Visita do técnico na loja [storeId] (B33), só pela leitura do QR: faz o
   /// check-in.
