@@ -14,6 +14,8 @@ import 'package:kym/modules/equipment/domain/repositories/equipment_repository.d
 import 'package:kym/modules/orders/domain/repositories/order_repository.dart';
 import 'package:kym/modules/stores/domain/repositories/store_repository.dart';
 import 'package:kym/modules/sync/domain/entities/sync_status.dart';
+import 'package:kym/modules/sync/domain/services/connectivity_monitor.dart';
+import 'package:kym/modules/sync/external/connectivity_plus_monitor.dart';
 import 'package:kym/modules/sync/presenter/controllers/sync_status_controller.dart';
 
 import '../support/sync_fakes.dart';
@@ -50,8 +52,9 @@ void main() {
     expect(stores, hasLength(3));
   });
 
-  testWidgets('o AppModule registra o SyncService recebido do main',
-      (tester) async {
+  testWidgets('o AppModule registra o SyncService recebido do main', (
+    tester,
+  ) async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
     final sync = SyncService(
@@ -75,8 +78,37 @@ void main() {
     expect(inject<SyncService>(), same(sync));
   });
 
-  testWidgets('com sincronização, o indicador acompanha a rede e a fila',
-      (tester) async {
+  testWidgets('sem monitor injetado, o AppModule usa o connectivity_plus', (
+    tester,
+  ) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final sync = SyncService(
+      outbox: db.outboxDao,
+      remote: FakeRemoteSyncDataSource(),
+    );
+
+    // Caminho de produção: sem `connectivityMonitorFactory`. Criar o
+    // `Connectivity()` não toca o canal da plataforma, só consultá-lo.
+    await tester.pumpWidget(
+      ModularApp(
+        module: AppModule(
+          authDataSourceFactory: () =>
+              FakeAuthDataSource(latency: Duration.zero),
+          databaseFactory: () => db,
+          syncService: sync,
+        ),
+        child: const KymApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(inject<ConnectivityMonitor>(), isA<ConnectivityPlusMonitor>());
+  });
+
+  testWidgets('com sincronização, o indicador acompanha a rede e a fila', (
+    tester,
+  ) async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
     final remote = FakeRemoteSyncDataSource();
