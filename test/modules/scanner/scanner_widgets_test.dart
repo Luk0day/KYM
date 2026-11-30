@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/theme/app_theme.dart';
+import 'package:kym/modules/auth/domain/entities/user_role.dart';
+import 'package:kym/modules/scanner/domain/entities/qr_resolution.dart';
 import 'package:kym/modules/scanner/domain/services/app_settings_service.dart';
 import 'package:kym/modules/scanner/domain/services/scan_feedback.dart';
-import 'package:kym/modules/scanner/domain/services/scanned_code_handler.dart';
 import 'package:kym/modules/scanner/domain/usecases/open_app_settings.dart';
 import 'package:kym/modules/scanner/domain/usecases/process_scanned_code.dart';
+import 'package:kym/modules/scanner/domain/usecases/resolve_qr_code.dart';
 import 'package:kym/modules/scanner/presenter/controllers/scanner_controller.dart';
 import 'package:kym/modules/scanner/presenter/pages/scanner_page.dart';
 import 'package:kym/modules/scanner/presenter/widgets/scanner_permission_denied.dart';
@@ -14,7 +16,7 @@ import 'package:mocktail/mocktail.dart';
 
 class _MockFeedback extends Mock implements ScanFeedback {}
 
-class _MockHandler extends Mock implements ScannedCodeHandler {}
+class _MockResolve extends Mock implements ResolveQrCode {}
 
 class _MockSettings extends Mock implements AppSettingsService {}
 
@@ -87,22 +89,29 @@ void main() {
   });
 
   group('ScannerPage', () {
-    late _MockHandler handler;
+    late _MockResolve resolve;
     late _MockSettings settings;
     late ScannerController controller;
     late void Function(String) detect;
     late VoidCallback openSettings;
+    late List<QrDestination> redirects;
+
+    setUpAll(() => registerFallbackValue(UserRole.tecnico));
 
     setUp(() {
       final feedback = _MockFeedback();
-      handler = _MockHandler();
+      resolve = _MockResolve();
       settings = _MockSettings();
+      redirects = [];
       when(() => feedback.confirm()).thenAnswer((_) async {});
-      when(() => handler.handle(any())).thenAnswer((_) async {});
+      when(() => resolve(any(), any())).thenAnswer(
+        (_) async => const QrResolved(EquipmentDetailDestination('e9')),
+      );
       when(() => settings.open()).thenAnswer((_) async => true);
       controller = ScannerController(
-        ProcessScannedCode(feedback, handler),
+        ProcessScannedCode(feedback, resolve),
         OpenAppSettings(settings),
+        UserRole.tecnico,
       );
     });
 
@@ -120,6 +129,7 @@ void main() {
             controller: controller,
             showStoreLegend: showStoreLegend,
             onBack: onBack ?? () {},
+            onRedirect: redirects.add,
             cameraBuilder:
                 (
                   context, {
@@ -145,24 +155,15 @@ void main() {
       await pumpPage(tester, showStoreLegend: true);
 
       expect(find.text('Leitor de QR Code'), findsOneWidget);
-      expect(
-        find.text('QR da loja → check-in / check-out'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('QR do equipamento → abre os detalhes'),
-        findsOneWidget,
-      );
+      expect(find.text('QR da loja → check-in / check-out'), findsOneWidget);
+      expect(find.text('QR do equipamento → abre os detalhes'), findsOneWidget);
     });
 
     testWidgets('lojista vê só a legenda do equipamento', (tester) async {
       await pumpPage(tester, showStoreLegend: false);
 
       expect(find.textContaining('QR da loja'), findsNothing);
-      expect(
-        find.text('QR do equipamento → abre os detalhes'),
-        findsOneWidget,
-      );
+      expect(find.text('QR do equipamento → abre os detalhes'), findsOneWidget);
     });
 
     testWidgets('Voltar chama onBack', (tester) async {
@@ -174,33 +175,100 @@ void main() {
       expect(back, 1);
     });
 
-    testWidgets('ler um código para a câmera e mostra o texto lido', (
+    testWidgets('QR com destino para a câmera e redireciona uma vez', (
       tester,
     ) async {
       await pumpPage(tester, showStoreLegend: true);
       expect(find.text('camera ativa'), findsOneWidget);
 
-      detect('KYM-EQ-9');
-      await tester.pumpAndSettle();
+      // O spinner de "abrindo" gira até a tela trocar: pump, não pumpAndSettle.
+      detect('kym:1:E:9');
+      await tester.pump();
+      detect('kym:1:E:9');
+      await tester.pump();
 
       expect(find.text('camera parada'), findsOneWidget);
-      expect(find.text('Código lido'), findsOneWidget);
-      expect(find.text('KYM-EQ-9'), findsOneWidget);
+      expect(redirects, [const EquipmentDetailDestination('e9')]);
+    });
 
-      await tester.tap(find.text('Ler outro código'));
+    testWidgets('QR recusado mostra o aviso e continua lendo', (tester) async {
+      when(() => resolve(any(), any()))
+          .thenAnswer((_) async => const QrRejected(QrRejection.foreign));
+      await pumpPage(tester, showStoreLegend: true);
+
+      detect('https://exemplo.com');
       await tester.pumpAndSettle();
 
+      expect(find.text('Este QR Code não é do KYM.'), findsOneWidget);
       expect(find.text('camera ativa'), findsOneWidget);
-      expect(find.text('Código lido'), findsNothing);
+      expect(redirects, isEmpty);
+    });
+
+    testWidgets('QR não encontrado mostra "Não encontrado ou sem acesso"', (
+      tester,
+    ) async {
+      when(() => resolve(any(), any()))
+          .thenAnswer((_) async => const QrRejected(QrRejection.notFound));
+      await pumpPage(tester, showStoreLegend: false);
+
+      detect('kym:1:E:9');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Não encontrado ou sem acesso.'), findsOneWidget);
+      expect(find.text('camera ativa'), findsOneWidget);
+    });
+
+    testWidgets('aviso de QR recusado atende às guidelines e cabe a 200%', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      when(() => resolve(any(), any()))
+          .thenAnswer((_) async => const QrRejected(QrRejection.notSynced));
+      final handle = tester.ensureSemantics();
+      await pumpPage(tester, showStoreLegend: true);
+
+      detect('kym:1:S:1');
+      await tester.pumpAndSettle();
+      await _expectAccessible(tester);
+      handle.dispose();
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 568),
+            textScaler: TextScaler.linear(2),
+          ),
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: ScannerPage(
+              controller: controller,
+              showStoreLegend: true,
+              onBack: () {},
+              onRedirect: (_) {},
+              cameraBuilder: (
+                context, {
+                required active,
+                required onDetect,
+                required onOpenSettings,
+              }) => const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.textContaining('Sincronize os dados'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('falha no tratamento mostra aviso e mantém a leitura', (
       tester,
     ) async {
-      when(() => handler.handle(any())).thenThrow(Exception('servidor'));
+      when(() => resolve(any(), any())).thenThrow(Exception('banco'));
       await pumpPage(tester, showStoreLegend: true);
 
-      detect('KYM-EQ-9');
+      detect('kym:1:E:9');
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Não foi possível tratar'), findsOneWidget);
@@ -243,13 +311,13 @@ void main() {
               controller: controller,
               showStoreLegend: true,
               onBack: () {},
-              cameraBuilder:
-                  (
-                    context, {
-                    required active,
-                    required onDetect,
-                    required onOpenSettings,
-                  }) => const SizedBox.expand(),
+              onRedirect: (_) {},
+              cameraBuilder: (
+                context, {
+                required active,
+                required onDetect,
+                required onOpenSettings,
+              }) => const SizedBox.expand(),
             ),
           ),
         ),
