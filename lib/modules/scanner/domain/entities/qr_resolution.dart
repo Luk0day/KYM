@@ -17,20 +17,6 @@ final class EquipmentDetailDestination extends QrDestination {
   int get hashCode => equipmentId.hashCode;
 }
 
-/// Detalhes da loja (B26).
-final class StoreDetailDestination extends QrDestination {
-  const StoreDetailDestination(this.storeId);
-
-  final String storeId;
-
-  @override
-  bool operator ==(Object other) =>
-      other is StoreDetailDestination && other.storeId == storeId;
-
-  @override
-  int get hashCode => storeId.hashCode;
-}
-
 /// Check-in ou check-out do técnico na loja (B33).
 final class StoreVisitDestination extends QrDestination {
   const StoreVisitDestination(this.storeId);
@@ -55,6 +41,12 @@ enum QrRejection {
 
   /// QR do KYM numa versão que este app não conhece.
   unsupportedVersion,
+
+  /// QR de loja lido por quem não faz check-in (só o técnico lê).
+  storeQrNotAllowed,
+
+  /// A loja (ou a loja do equipamento) está desativada e o perfil não a vê.
+  inactiveStore,
 
   /// Não está no banco local nem depois de sincronizar: sem acesso ou removido.
   notFound,

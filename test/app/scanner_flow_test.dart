@@ -8,7 +8,9 @@ import 'package:kym/app/database/app_database.dart';
 import 'package:kym/app/database/seed/fake_data_seeder.dart';
 import 'package:kym/modules/auth/infra/datasources/fake_auth_datasource.dart';
 import 'package:kym/modules/equipment/presenter/pages/equipment_detail_page.dart';
+import 'package:kym/modules/scanner/domain/entities/qr_resolution.dart';
 import 'package:kym/modules/scanner/presenter/pages/scanner_page.dart';
+import 'package:kym/modules/scanner/presenter/utils/qr_rejection_message.dart';
 import 'package:kym/modules/stores/presenter/pages/store_detail_page.dart';
 import 'package:kym/shared/presenter/widgets/kym_back_link.dart';
 
@@ -105,6 +107,20 @@ void main() {
     expect(find.byType(ScannerPage), findsNothing);
     expect(find.byType(StoreDetailPage), findsOneWidget);
     expect(find.text('Loja Shopping'), findsWidgets);
+    await _closeApp(tester);
+  });
+
+  testWidgets('lojista não lê o QR da loja', (tester) async {
+    await _openScanner(tester, 'lojista@kym.test');
+
+    await _read(tester, _storeQr);
+
+    expect(find.byType(ScannerPage), findsOneWidget);
+    expect(find.byType(StoreDetailPage), findsNothing);
+    expect(
+      find.text(qrRejectionMessage(QrRejection.storeQrNotAllowed)),
+      findsOneWidget,
+    );
     await _closeApp(tester);
   });
 
