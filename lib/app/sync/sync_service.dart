@@ -69,9 +69,9 @@ class SyncResult {
   /// a própria contagem na outbox.
   bool get reachedServer => !interrupted && pullError == null;
 
-  /// Chegou ao servidor e ele não recusou nada nesta rodada: é o "último
-  /// envio bem-sucedido" do indicador (B21).
-  bool get succeeded => reachedServer && failed == 0;
+  /// Chegou ao servidor e ele não recusou nada nesta rodada, nem operação
+  /// nem foto: é o "último envio bem-sucedido" do indicador (B21).
+  bool get succeeded => reachedServer && failed == 0 && uploadFailed == 0;
 
   SyncResult operator +(SyncResult other) => SyncResult(
         sent: sent + other.sent,

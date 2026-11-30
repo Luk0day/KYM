@@ -199,6 +199,8 @@ void main() {
   test('SyncResult.succeeded exige que nada tenha sido recusado', () {
     expect(const SyncResult(sent: 1).succeeded, isTrue);
     expect(const SyncResult(sent: 1, failed: 1).succeeded, isFalse);
+    // Foto recusada pelo Storage (B23) também não é envio bem-sucedido.
+    expect(const SyncResult(sent: 1, uploadFailed: 1).succeeded, isFalse);
     expect(const SyncResult(pullError: 'x').succeeded, isFalse);
   });
 }
