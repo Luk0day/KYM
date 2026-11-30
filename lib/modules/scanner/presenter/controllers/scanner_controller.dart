@@ -22,17 +22,24 @@ class ScannerController extends ChangeNotifier {
   ScannerController(
     this._processScannedCode,
     this._openAppSettings,
-    this._role,
-  );
+    this._role, {
+    this._clock = DateTime.now,
+  });
+
+  /// Depois disso, o mesmo QR recusado pode ser lido de novo: o motivo pode
+  /// ter mudado (por exemplo, o aparelho ficou online).
+  static const rereadDelay = Duration(seconds: 3);
 
   final ProcessScannedCode _processScannedCode;
   final OpenAppSettings _openAppSettings;
   final UserRole _role;
+  final DateTime Function() _clock;
 
   ScannerStatus _status = ScannerStatus.scanning;
   QrDestination? _destination;
   QrRejection? _rejection;
   String? _rejectedCode;
+  DateTime? _rejectedAt;
   bool _failed = false;
   bool _settingsFailed = false;
   bool _disposed = false;
@@ -58,14 +65,15 @@ class ScannerController extends ChangeNotifier {
     if (_status != ScannerStatus.scanning) return;
 
     // A câmera entrega o mesmo QR várias vezes por segundo: um código já
-    // recusado não vibra nem é tratado de novo enquanto o aviso está na tela.
+    // recusado só vibra e é tratado de novo depois de [rereadDelay].
     final code = rawValue?.trim();
-    if (code != null && code == _rejectedCode) return;
+    if (code != null && code == _rejectedCode && _isRejectionRecent) return;
 
     _status = ScannerStatus.processing;
     _failed = false;
     _rejection = null;
     _rejectedCode = null;
+    _rejectedAt = null;
     notifyListeners();
 
     final outcome = await _processScannedCode(rawValue, _role);
@@ -80,11 +88,17 @@ class ScannerController extends ChangeNotifier {
       case ScanResolved(resolution: QrRejected(:final reason)):
         _rejection = reason;
         _rejectedCode = code;
+        _rejectedAt = _clock();
       case ScanResolved(resolution: QrResolved(:final destination)):
         _destination = destination;
         _status = ScannerStatus.redirecting;
     }
     notifyListeners();
+  }
+
+  bool get _isRejectionRecent {
+    final at = _rejectedAt;
+    return at != null && _clock().difference(at) < rereadDelay;
   }
 
   /// Abre as configurações; se o sistema não abrir, [settingsFailed] avisa.
