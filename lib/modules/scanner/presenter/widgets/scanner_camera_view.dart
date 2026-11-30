@@ -38,7 +38,10 @@ class _ScannerCameraViewState extends State<ScannerCameraView>
     with WidgetsBindingObserver {
   final MobileScannerController _controller = MobileScannerController(
     formats: const [BarcodeFormat.qrCode],
-    detectionSpeed: DetectionSpeed.noDuplicates,
+    // Com noDuplicates o plugin só emite o mesmo QR de novo depois de ler
+    // outro; quem evita a repetição é o ScannerController.
+    detectionSpeed: DetectionSpeed.normal,
+    detectionTimeoutMs: 500,
   );
 
   final CameraLifecycle _lifecycle = CameraLifecycle();

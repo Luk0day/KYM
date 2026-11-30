@@ -27,4 +27,7 @@ abstract final class AppColors {
   static const Color scanFrame = Color(0xFFFFE066);
   static const Color scanLine = accent;
   static const Color darkText = Color(0xFFFFFFFF);
+
+  /// Módulos do QR Code: preto puro, para a câmera ler mesmo com pouca luz.
+  static const Color qrInk = Color(0xFF000000);
 }
