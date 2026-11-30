@@ -55,6 +55,10 @@ class SyncResult {
   /// a própria contagem na outbox.
   bool get reachedServer => !interrupted && pullError == null;
 
+  /// Chegou ao servidor e ele não recusou nada nesta rodada: é o "último
+  /// envio bem-sucedido" do indicador (B21).
+  bool get succeeded => reachedServer && failed == 0;
+
   SyncResult operator +(SyncResult other) => SyncResult(
         sent: sent + other.sent,
         failed: failed + other.failed,
@@ -84,8 +88,8 @@ class SyncProgress {
   /// Resultado da última rodada concluída. Nulo antes da primeira.
   final SyncResult? last;
 
-  /// Quando terminou a última rodada que chegou ao servidor
-  /// ([SyncResult.reachedServer]). Hora do aparelho; só para exibir.
+  /// Quando terminou a última rodada bem-sucedida: chegou ao servidor e nada
+  /// foi recusado ([SyncResult.succeeded]). Hora do aparelho; só para exibir.
   final DateTime? lastSuccessAt;
 }
 
@@ -209,7 +213,7 @@ class SyncService {
       _setProgress(
         SyncProgress(
           last: finished ?? _progress.last,
-          lastSuccessAt: finished != null && finished.reachedServer
+          lastSuccessAt: finished != null && finished.succeeded
               ? _clock()
               : _progress.lastSuccessAt,
         ),

@@ -88,6 +88,27 @@ void main() {
     expect(activity.lastSuccessAt, firstSuccess);
   });
 
+  test('servidor recusando o envio não conta como envio bem-sucedido',
+      () async {
+    await enqueue('s-a');
+    remote.onPush = (_) => throw const SyncServerException('recusado');
+
+    await gateway.syncNow();
+
+    var activity = await gateway.watchActivity().first;
+    expect(activity.lastOutcome, SyncOutcome.reachedServer);
+    expect(activity.lastSuccessAt, isNull);
+
+    // Servidor aceitou na volta seguinte: aí sim conta.
+    remote.onPush = null;
+    now = now.add(const Duration(minutes: 5));
+    await gateway.retryFailed();
+    await gateway.syncNow();
+
+    activity = await gateway.watchActivity().first;
+    expect(activity.lastSuccessAt, now);
+  });
+
   test('erro do servidor na baixada vira serverError', () async {
     remote.onFetch =
         (_, _) => throw const SyncServerException('coluna', code: '42703');
@@ -116,5 +137,11 @@ void main() {
       isFalse,
     );
     expect(const SyncResult(pullError: 'x').reachedServer, isFalse);
+  });
+
+  test('SyncResult.succeeded exige que nada tenha sido recusado', () {
+    expect(const SyncResult(sent: 1).succeeded, isTrue);
+    expect(const SyncResult(sent: 1, failed: 1).succeeded, isFalse);
+    expect(const SyncResult(pullError: 'x').succeeded, isFalse);
   });
 }

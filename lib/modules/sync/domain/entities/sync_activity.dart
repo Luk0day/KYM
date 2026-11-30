@@ -23,6 +23,7 @@ class SyncActivity {
   /// Nulo antes da primeira rodada terminar.
   final SyncOutcome? lastOutcome;
 
-  /// Quando terminou a última rodada que chegou ao servidor.
+  /// Quando terminou a última rodada bem-sucedida: chegou ao servidor e
+  /// nada foi recusado.
   final DateTime? lastSuccessAt;
 }
