@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/modules/sync/domain/entities/sync_activity.dart';
@@ -129,6 +131,30 @@ void main() {
         reconnect.stop();
         async.flushMicrotasks();
       });
+    });
+
+    test('erro ao sincronizar na volta da rede não escapa', () {
+      final errors = <Object>[];
+      runZonedGuarded(
+        () => fakeAsync((async) {
+          monitor = FakeConnectivityMonitor(online: false);
+          gateway.syncError = StateError('drift fechado');
+          final reconnect = SyncOnReconnect(monitor, gateway)..start();
+          async.flushMicrotasks();
+
+          monitor.set(true);
+          async
+            ..elapse(const Duration(seconds: 2))
+            ..flushMicrotasks();
+          expect(gateway.syncCalls, 1);
+
+          reconnect.stop();
+          async.flushMicrotasks();
+        }),
+        (error, _) => errors.add(error),
+      );
+
+      expect(errors, isEmpty);
     });
 
     test('stop cancela a espera e start duas vezes não duplica', () {
