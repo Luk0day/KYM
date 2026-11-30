@@ -80,7 +80,7 @@ Legenda: ✅ implementado · 🚧 parcial · ⬜ não iniciado (situação na br
 | RF10 | Consultar a agenda de manutenções preventivas e corretivas, com filtros por status e período | ⬜ |
 | RF11 | Registrar a execução de uma manutenção: checklist, observações e fotos | ⬜ |
 | RF12 | Coletar a assinatura digital do responsável da loja ao concluir o serviço e gerar o comprovante em PDF | ⬜ |
-| RF13 | Gerar e imprimir os QR Codes das lojas e dos equipamentos (somente gestor) | ⬜ |
+| RF13 | Gerar e imprimir os QR Codes das lojas e dos equipamentos (somente gestor) | 🚧 |
 | RF14 | Funcionar offline para consulta e registro, com sincronização automática ao reconectar | 🚧 |
 | RF15 | Exibir notificações de manutenções próximas do vencimento | ⬜ |
 | RF16 | Controlar o acesso por perfil (técnico, gestor e lojista), exibindo apenas o que cada um pode fazer | 🚧 |
@@ -115,7 +115,7 @@ O aplicativo prevê **12 telas**, cada uma com função própria.
 | 9 | Registro de manutenção | Preencher checklist, observações e fotos e concluir o serviço | Técnico | ⬜ |
 | 10 | Assinatura | Coletar a assinatura do responsável da loja e gerar o comprovante em PDF | Técnico (o responsável da loja assina no aparelho dele) | ⬜ |
 | 11 | Perfil e configurações | Mostrar os dados do usuário, a sincronização e as notificações, e permitir sair | Todos | ⬜ |
-| 12 | QR Codes | Gerar e imprimir os QR Codes das lojas e dos equipamentos | Somente gestor | ⬜ |
+| 12 | QR Codes | Gerar e imprimir os QR Codes das lojas e dos equipamentos | Somente gestor | 🚧 |
 
 > A tela de Painel existe hoje como página inicial provisória, usada para validar a sessão e o perfil do usuário.
 
@@ -132,7 +132,7 @@ O aplicativo prevê **12 telas**, cada uma com função própria.
 | **flutter_secure_storage** | Sessão guardada no Keychain (iOS) e no Keystore (Android) |
 | **flutter_dotenv** | Configuração por variáveis de ambiente |
 | **OpenStreetMap / flutter_map** | Mapa da loja *(previsto)* |
-| **mobile_scanner / qr_flutter** | Leitura e geração de QR Codes *(previsto)* |
+| **mobile_scanner / qr_flutter** | Leitura e geração de QR Codes |
 | **image_picker / signature / pdf / printing** | Fotos, assinatura, comprovante e impressão *(previsto)* |
 | **flutter_local_notifications / connectivity_plus** | Lembretes e detecção de rede *(previsto)* |
 
