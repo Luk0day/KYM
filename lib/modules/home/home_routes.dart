@@ -11,6 +11,7 @@ abstract final class HomeRoutes {
   static const String perfilPath = '/perfil';
   static const String lojaPath = '/lojas/:id';
   static const String equipamentoPath = '/equipamentos/:id';
+  static const String qrCodesLojaPath = '/qr-codes/:id';
 
   static const String painel = '$root$painelPath';
   static const String lojas = '$root$lojasPath';
@@ -23,6 +24,9 @@ abstract final class HomeRoutes {
 
   /// Detalhe do equipamento por id. A B32 redireciona o QR para esta rota.
   static String equipamento(String id) => '$root/equipamentos/$id';
+
+  /// QR Codes de uma loja (gestor), por cima da casca.
+  static String qrCodesLoja(String id) => '$qrCodes/$id';
 
   static String of(AppDestination destination) => switch (destination) {
     AppDestination.painel => painel,
