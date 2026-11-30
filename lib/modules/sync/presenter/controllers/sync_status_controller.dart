@@ -31,13 +31,15 @@ class SyncStatusController extends ChangeNotifier {
   /// Sem sincronização (modo fake): o indicador fica neutro.
   SyncStatusController.unavailable()
       : _reconnect = null,
-        _retry = null;
+        _retry = null,
+        _status = SyncStatus.unavailable;
 
   final SyncOnReconnect? _reconnect;
   final RetrySync? _retry;
   StreamSubscription<SyncStatus>? _subscription;
 
-  SyncStatus _status = SyncStatus.unavailable;
+  // Modo real: até as fontes emitirem, aguarda (não diz "desligada").
+  SyncStatus _status = const SyncStatus(phase: SyncPhase.waiting);
   bool _retrying = false;
   bool _disposed = false;
 
