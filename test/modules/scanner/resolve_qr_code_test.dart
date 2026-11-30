@@ -56,6 +56,8 @@ void main() {
     equipment = _MockEquipment();
     sync = _MockSync();
     when(() => stores.findByQrToken(any())).thenAnswer((_) async => null);
+    when(() => stores.findById(any())).thenAnswer((_) async => null);
+    when(() => stores.findById('store-1')).thenAnswer((_) async => _store());
     when(() => equipment.findByQrToken(any())).thenAnswer((_) async => null);
     when(() => sync.sync()).thenAnswer((_) async => true);
     resolve = ResolveQrCode(stores, equipment, sync);
@@ -76,6 +78,40 @@ void main() {
         verifyNever(() => sync.sync());
       });
     }
+
+    for (final role in [UserRole.tecnico, UserRole.lojista]) {
+      test('${role.name} não entra no equipamento de loja inativa', () async {
+        when(() => stores.findById('store-1'))
+            .thenAnswer((_) async => _store(active: false));
+
+        expect(
+          await resolve(_equipmentQr, role),
+          const QrRejected(QrRejection.inactiveStore),
+        );
+        verifyNever(() => sync.sync());
+      });
+    }
+
+    test('gestor enxerga o equipamento de loja inativa', () async {
+      when(() => stores.findById('store-1'))
+          .thenAnswer((_) async => _store(active: false));
+
+      expect(
+        await resolve(_equipmentQr, UserRole.gestor),
+        const QrResolved(EquipmentDetailDestination('equipment-1')),
+      );
+    });
+
+    test('loja do equipamento fora do banco local pede sincronização', () async {
+      when(() => stores.findById('store-1')).thenAnswer((_) async => null);
+      when(() => sync.sync())
+          .thenThrow(const SyncFailure(SyncFailureType.offline));
+
+      expect(
+        await resolve(_equipmentQr, UserRole.tecnico),
+        const QrRejected(QrRejection.notSynced),
+      );
+    });
 
     test('busca pelo token mesmo com maiúsculas e espaços no QR', () async {
       final raw = '  ${_equipmentQr.toUpperCase()}\n';
@@ -98,34 +134,32 @@ void main() {
       );
     });
 
-    test('lojista abre os detalhes da loja', () async {
-      when(() => stores.findByQrToken(_storeToken))
-          .thenAnswer((_) async => _store());
+    for (final role in [UserRole.lojista, UserRole.gestor]) {
+      test('${role.name} não lê o QR da loja', () async {
+        when(() => stores.findByQrToken(_storeToken))
+            .thenAnswer((_) async => _store());
 
-      expect(
-        await resolve(_storeQr, UserRole.lojista),
-        const QrResolved(StoreDetailDestination('store-1')),
-      );
-    });
+        expect(
+          await resolve(_storeQr, role),
+          const QrRejected(QrRejection.storeQrNotAllowed),
+        );
+        // Recusa antes de consultar: não revela se a loja existe.
+        verifyNever(() => stores.findByQrToken(any()));
+        verifyNever(() => sync.sync());
+      });
+    }
 
-    test('loja desativada conta como não encontrada para o técnico', () async {
+    test('loja inativa avisa, sem pedir sincronização', () async {
       when(() => stores.findByQrToken(_storeToken))
           .thenAnswer((_) async => _store(active: false));
+      when(() => sync.sync())
+          .thenThrow(const SyncFailure(SyncFailureType.offline));
 
       expect(
         await resolve(_storeQr, UserRole.tecnico),
-        const QrRejected(QrRejection.notFound),
+        const QrRejected(QrRejection.inactiveStore),
       );
-    });
-
-    test('gestor enxerga a loja desativada', () async {
-      when(() => stores.findByQrToken(_storeToken))
-          .thenAnswer((_) async => _store(active: false));
-
-      expect(
-        await resolve(_storeQr, UserRole.gestor),
-        const QrResolved(StoreDetailDestination('store-1')),
-      );
+      verifyNever(() => sync.sync());
     });
 
     test('QR de loja não procura entre os equipamentos', () async {
@@ -217,7 +251,7 @@ void main() {
           .thenThrow(const SyncFailure(SyncFailureType.server));
 
       expect(
-        await resolve(_storeQr, UserRole.lojista),
+        await resolve(_equipmentQr, UserRole.lojista),
         const QrRejected(QrRejection.notSynced),
       );
     });
