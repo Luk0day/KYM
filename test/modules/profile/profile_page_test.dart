@@ -69,6 +69,7 @@ void main() {
     UserRole role = UserRole.tecnico,
     Size size = const Size(390, 844),
     double textScale = 1,
+    Widget? syncIndicator,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -101,7 +102,8 @@ void main() {
           child: ProfilePage(
             controller: controller,
             syncStatus: status,
-            syncIndicator: SyncStatusBadge(controller: status, clock: () => now),
+            syncIndicator: syncIndicator ??
+                SyncStatusBadge(controller: status, clock: () => now),
             onSignedOut: () => signedOut++,
             clock: () => now,
           ),
@@ -135,6 +137,21 @@ void main() {
     expect(find.text('Lembretes de manutenção'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Versão 1.0.0 (1)'), 200);
     expect(find.text('Versão 1.0.0 (1)'), findsOneWidget);
+  });
+
+  testWidgets('o indicador de sync fica alinhado à direita do título', (
+    tester,
+  ) async {
+    // Largura fixa: a fonte de teste é mais larga que a real e faria o
+    // selo ocupar a metade da linha por acaso.
+    const badge = Key('selo');
+    await pump(
+      tester,
+      syncIndicator: const SizedBox(key: badge, width: 80, height: 28),
+    );
+
+    // Tela de 390 com margem lateral de 20.
+    expect(tester.getTopRight(find.byKey(badge)).dx, 370);
   });
 
   testWidgets('lojista não vê os lembretes', (tester) async {

@@ -139,18 +139,25 @@ class _TitleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Semantics(
-            header: true,
-            child: const Text('Perfil', style: AppTextStyles.screenTitle),
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: const Text('Perfil', style: AppTextStyles.screenTitle),
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Flexible(child: indicator),
-      ],
+          const SizedBox(width: 12),
+          // Largura própria, colada à direita; com fonte grande, no máximo
+          // metade da linha (o rótulo quebra).
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+            child: indicator,
+          ),
+        ],
+      ),
     );
   }
 }
