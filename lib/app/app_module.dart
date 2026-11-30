@@ -42,6 +42,7 @@ class AppModule extends Module {
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
     this.visitClock = const VisitClock(),
+    this.showGoogleSignIn = true,
   }) : databaseFactory = databaseFactory ?? AppDatabase.new;
 
   final AuthDataSource Function() authDataSourceFactory;
@@ -60,6 +61,9 @@ class AppModule extends Module {
 
   /// Hora do check-in e do check-out; os testes fixam.
   final VisitClock visitClock;
+
+  /// Some no iOS enquanto o Google Sign-In nativo não estiver configurado.
+  final bool showGoogleSignIn;
 
   @override
   void register(ModularContext c) {
@@ -93,12 +97,13 @@ class AppModule extends Module {
           dataSourceFactory: authDataSourceFactory,
           authenticatedRoute: HomeRoutes.root,
           recoveryStoreFactory: recoveryStoreFactory,
+          showGoogleSignIn: showGoogleSignIn,
         ),
       )
       ..module(AgendaModule(clock: agendaClock))
       ..module(HomeModule())
       ..module(EquipmentModule())
-      ..module(StoresModule())
+      ..module(StoresModule(syncService: sync))
       ..module(VisitsModule(clock: visitClock))
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }

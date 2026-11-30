@@ -1,0 +1,49 @@
+name: iOS build
+
+# Sem Mac e sem conta Apple Developer no grupo, o CI garante ao menos que o
+# app compila para iOS, sem assinatura (B54). Instalar em iPhone exige conta.
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build iOS (sem assinatura)
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # mesma versão do Quality CI
+          flutter-version: 3.47.1
+          cache: true
+
+      # o .env vai no bundle como asset; o modelo basta para compilar
+      - name: Create .env from template
+        run: cp .env.example .env
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Drift code
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build iOS without code signing
+        run: flutter build ios --release --no-codesign
+
+      - name: Upload Runner.app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-runner-app-unsigned
+          path: build/ios/iphoneos/Runner.app
+          if-no-files-found: error
+          retention-days: 7
