@@ -25,10 +25,13 @@ void main() {
   late _MockSettings settings;
   late ScannerController controller;
 
+  late DateTime now;
+
   ScannerController build(UserRole role) => ScannerController(
     ProcessScannedCode(feedback, resolve),
     OpenAppSettings(settings),
     role,
+    clock: () => now,
   );
 
   void rejectWith(QrRejection reason) =>
@@ -38,6 +41,7 @@ void main() {
   setUpAll(() => registerFallbackValue(UserRole.tecnico));
 
   setUp(() {
+    now = DateTime(2026, 11, 30, 9);
     feedback = _MockFeedback();
     resolve = _MockResolve();
     settings = _MockSettings();
@@ -124,6 +128,49 @@ void main() {
     verify(() => resolve(any(), any())).called(1);
     verify(() => feedback.confirm()).called(1);
     expect(controller.rejection, QrRejection.notFound);
+  });
+
+  test('o mesmo QR recusado pode ser lido de novo depois da espera', () async {
+    rejectWith(QrRejection.notSynced);
+    await controller.onDetect('kym:1:E:x');
+    // O aparelho ficou online e os dados chegaram.
+    when(() => resolve(any(), any()))
+        .thenAnswer((_) async => const QrResolved(_destination));
+
+    now = now.add(
+      ScannerController.rereadDelay - const Duration(milliseconds: 1),
+    );
+    await controller.onDetect('kym:1:E:x');
+    expect(controller.rejection, QrRejection.notSynced);
+
+    now = now.add(const Duration(milliseconds: 1));
+    await controller.onDetect('kym:1:E:x');
+    expect(controller.rejection, isNull);
+    expect(controller.destination, _destination);
+  });
+
+  for (final reason in QrRejection.values) {
+    test('espera vale para todo motivo: ${reason.name}', () async {
+      rejectWith(reason);
+      await controller.onDetect('abc');
+      now = now.add(ScannerController.rereadDelay);
+
+      await controller.onDetect('abc');
+
+      verify(() => resolve('abc', any())).called(2);
+      expect(controller.rejection, reason);
+    });
+  }
+
+  test('recusado de novo volta a esperar', () async {
+    rejectWith(QrRejection.foreign);
+    await controller.onDetect('abc');
+    now = now.add(ScannerController.rereadDelay);
+    await controller.onDetect('abc');
+
+    await controller.onDetect('abc');
+
+    verify(() => resolve('abc', any())).called(2);
   });
 
   test('outro QR depois de um recusado é tratado e limpa o aviso', () async {
