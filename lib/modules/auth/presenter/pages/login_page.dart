@@ -18,10 +18,14 @@ class LoginPage extends StatefulWidget {
     super.key,
     required this.onAuthenticated,
     required this.onForgotPassword,
+    this.showGoogleSignIn = true,
   });
 
   final ValueChanged<AuthenticatedUser> onAuthenticated;
   final VoidCallback onForgotPassword;
+
+  /// Falso onde o login com Google não está configurado (iOS, B54).
+  final bool showGoogleSignIn;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -202,13 +206,15 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                 ),
               ),
-              const _OrDivider(),
-              KymButton(
-                label: 'Continuar com Google',
-                variant: KymButtonVariant.secondary,
-                leading: const GoogleLogo(),
-                onPressed: isLoading ? null : _submitWithGoogle,
-              ),
+              if (widget.showGoogleSignIn) ...[
+                const _OrDivider(),
+                KymButton(
+                  label: 'Continuar com Google',
+                  variant: KymButtonVariant.secondary,
+                  leading: const GoogleLogo(),
+                  onPressed: isLoading ? null : _submitWithGoogle,
+                ),
+              ],
             ],
           ),
           const _OfflineNote(),

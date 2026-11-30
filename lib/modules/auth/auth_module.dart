@@ -34,6 +34,7 @@ class AuthModule extends Module {
     required this.dataSourceFactory,
     required this.authenticatedRoute,
     this.recoveryStoreFactory,
+    this.showGoogleSignIn = true,
   });
 
   final AuthDataSource Function() dataSourceFactory;
@@ -42,6 +43,9 @@ class AuthModule extends Module {
   /// Onde fica a marca de recuperação de senha em andamento. Sem ela, a marca
   /// vive só na memória (testes).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Mostra o botão "Continuar com Google" no login.
+  final bool showGoogleSignIn;
 
   @override
   void register(ModularContext c) {
@@ -87,6 +91,7 @@ class AuthModule extends Module {
             context.navigate(authenticatedRoute);
           },
           onForgotPassword: () => context.navigate(AuthRoutes.forgotPassword),
+          showGoogleSignIn: showGoogleSignIn,
         ),
       )
       ..route(
