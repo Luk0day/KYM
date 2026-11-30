@@ -29,6 +29,7 @@ QR Code, checklist, fotos, assinatura e comprovante em PDF — tudo funcionando 
 - [Arquitetura](#arquitetura)
 - [Formato do QR Code](#formato-do-qr-code)
 - [Como executar](#como-executar)
+- [iOS](#ios)
 - [Estado atual](#estado-atual)
 - [Contexto acadêmico](#contexto-acadêmico)
 - [Integrantes](#integrantes)
@@ -78,7 +79,7 @@ Legenda: ✅ implementado · 🚧 parcial · ⬜ não iniciado (situação na br
 | RF10 | Consultar a agenda de manutenções preventivas e corretivas, com filtros por status e período | ⬜ |
 | RF11 | Registrar a execução de uma manutenção: checklist, observações e fotos | ⬜ |
 | RF12 | Coletar a assinatura digital do responsável da loja ao concluir o serviço e gerar o comprovante em PDF | ⬜ |
-| RF13 | Gerar e imprimir os QR Codes das lojas e dos equipamentos (somente gestor) | ⬜ |
+| RF13 | Gerar e imprimir os QR Codes das lojas e dos equipamentos (somente gestor) | 🚧 |
 | RF14 | Funcionar offline para consulta e registro, com sincronização automática ao reconectar | 🚧 |
 | RF15 | Exibir notificações de manutenções próximas do vencimento | ⬜ |
 | RF16 | Controlar o acesso por perfil (técnico, gestor e lojista), exibindo apenas o que cada um pode fazer | 🚧 |
@@ -113,7 +114,7 @@ O aplicativo prevê **12 telas**, cada uma com função própria.
 | 9 | Registro de manutenção | Preencher checklist, observações e fotos e concluir o serviço | Técnico | ⬜ |
 | 10 | Assinatura | Coletar a assinatura do responsável da loja e gerar o comprovante em PDF | Técnico (o responsável da loja assina no aparelho dele) | ⬜ |
 | 11 | Perfil e configurações | Mostrar os dados do usuário, a sincronização e as notificações, e permitir sair | Todos | ⬜ |
-| 12 | QR Codes | Gerar e imprimir os QR Codes das lojas e dos equipamentos | Somente gestor | ⬜ |
+| 12 | QR Codes | Gerar e imprimir os QR Codes das lojas e dos equipamentos | Somente gestor | 🚧 |
 
 > A tela de Painel existe hoje como página inicial provisória, usada para validar a sessão e o perfil do usuário.
 
@@ -130,7 +131,7 @@ O aplicativo prevê **12 telas**, cada uma com função própria.
 | **flutter_secure_storage** | Sessão guardada no Keychain (iOS) e no Keystore (Android) |
 | **flutter_dotenv** | Configuração por variáveis de ambiente |
 | **OpenStreetMap / flutter_map** | Mapa da loja *(previsto)* |
-| **mobile_scanner / qr_flutter** | Leitura e geração de QR Codes *(previsto)* |
+| **mobile_scanner / qr_flutter** | Leitura e geração de QR Codes |
 | **image_picker / signature / pdf / printing** | Fotos, assinatura, comprovante e impressão *(previsto)* |
 | **flutter_local_notifications / connectivity_plus** | Lembretes e detecção de rede *(previsto)* |
 
@@ -247,6 +248,28 @@ flutter test
 ```
 
 O login com Google está disponível no Android; em depuração ele depende da keystore de debug compartilhada pelo grupo.
+
+## iOS
+
+O grupo não tem Mac nem conta Apple Developer. Por isso o iOS é verificado só por compilação: o workflow **iOS build** (`.github/workflows/ios.yml`) roda num runner `macos-latest` e executa `flutter build ios --release --no-codesign` a cada push e PR para `develop` e `main` (ou manualmente, em *Actions > iOS build > Run workflow*). O `Runner.app` sem assinatura fica como artefato por 7 dias.
+
+**Configurado**
+
+- Bundle ID `br.edu.ifpe.mobile.kym` e iOS mínimo 15.0 no projeto Xcode.
+- `NSCameraUsageDescription` no `Info.plist`, para o leitor de QR Code (`mobile_scanner`) e as fotos do serviço.
+
+**Limitações conhecidas**
+
+| Item | Situação no iOS |
+|---|---|
+| Instalar em iPhone | Exige conta Apple Developer para assinar; o build do CI não é instalável. |
+| Login com Google | Botão oculto no iOS com o Supabase: falta um cliente OAuth iOS (`GIDClientID` e URL scheme reverso no `Info.plist`). No modo fake ele continua. |
+| Recuperação de senha por deep link | Não configurada (Associated Domains / URL scheme); fora do escopo. |
+| Fotos da galeria | `NSPhotoLibraryUsageDescription` ainda não declarada; necessária só se a galeria for usada (B34/B38). |
+| Notificações | O pedido de permissão é feito em tempo de execução, sem chave no `Info.plist`; não testado (B49). |
+| `permission_handler` | Usado só para abrir as configurações do app, que não exige macros no `Podfile`. Se for usado para pedir permissões, habilitar as macros `PERMISSION_*` no `Podfile`. |
+
+Nada disso foi testado em aparelho ou simulador: só a compilação é garantida.
 
 ## Estado atual
 

@@ -11,6 +11,7 @@ import '../modules/equipment/infra/repositories/equipment_repository_impl.dart';
 import '../modules/home/home_module.dart';
 import '../modules/home/home_routes.dart';
 import '../modules/orders/domain/repositories/order_repository.dart';
+import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
@@ -39,6 +40,7 @@ class AppModule extends Module {
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
     this.storeAssignmentDataSourceFactory,
+    this.showGoogleSignIn = true,
   }) : databaseFactory = databaseFactory ?? AppDatabase.new;
 
   final AuthDataSource Function() authDataSourceFactory;
@@ -59,6 +61,9 @@ class AppModule extends Module {
   /// fake, que usam as contas de teste.
   final StoreAssignmentRemoteDataSource Function()?
       storeAssignmentDataSourceFactory;
+
+  /// Some no iOS enquanto o Google Sign-In nativo não estiver configurado.
+  final bool showGoogleSignIn;
 
   @override
   void register(ModularContext c) {
@@ -88,6 +93,7 @@ class AppModule extends Module {
           dataSourceFactory: authDataSourceFactory,
           authenticatedRoute: HomeRoutes.root,
           recoveryStoreFactory: recoveryStoreFactory,
+          showGoogleSignIn: showGoogleSignIn,
         ),
       )
       ..module(AgendaModule(clock: agendaClock))
@@ -95,9 +101,11 @@ class AppModule extends Module {
       ..module(EquipmentModule())
       ..module(
         StoresModule(
+          syncService: sync,
           assignmentDataSourceFactory: storeAssignmentDataSourceFactory,
         ),
       )
+      ..module(QrCodesModule())
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
 }
