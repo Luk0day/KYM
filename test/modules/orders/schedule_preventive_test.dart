@@ -63,7 +63,7 @@ void main() {
     expect(created.storeId, 'loja-1');
     expect(created.openedBy, 'gestor-1');
     expect(created.assignedTo, 'tec-1');
-    expect(created.scheduledFor, DateTime(2026, 12, 3, 14));
+    expect(created.scheduledFor, DateTime(2026, 12, 3));
     expect(created.description, 'Limpeza dos filtros');
     expect(order.status, OrderStatus.agendada);
   });
@@ -86,7 +86,7 @@ void main() {
   test('aceita hoje, mesmo num horário que já passou', () async {
     final order = await run(scheduledFor: DateTime(2026, 11, 29, 8));
 
-    expect(order.scheduledFor, DateTime(2026, 11, 29, 8));
+    expect(order.scheduledFor, DateTime(2026, 11, 29));
   });
 
   group('não agenda', () {
@@ -224,6 +224,32 @@ void main() {
       expect(payload['opened_by'], 'gestor-1');
       expect(payload['assigned_to'], 'tec-1');
       expect(payload['store_id'], 'loja-1');
+      expect(payload['scheduled_for'], '2026-12-03');
+    });
+
+    test('agendada às 21h ou depois continua no mesmo dia', () async {
+      final repository = OrderRepositoryImpl(
+        db,
+        idGenerator: () => 'ordem-noite',
+        clock: () => today,
+      );
+      final useCase = SchedulePreventive(
+        repository,
+        EquipmentRepositoryImpl(db.equipmentsDao),
+        clock: () => today,
+      );
+
+      final order = await useCase(
+        scheduler: gestor,
+        equipmentId: 'eq-1',
+        scheduledFor: DateTime(2026, 12, 3, 23, 30),
+        technicianId: 'tec-1',
+      );
+
+      expect(order.scheduledFor, DateTime(2026, 12, 3));
+      final queued = (await db.outboxDao.listPending()).single;
+      final payload = jsonDecode(queued.payload) as Map<String, dynamic>;
+      expect(payload['scheduled_for'], '2026-12-03');
     });
   });
 }

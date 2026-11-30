@@ -52,8 +52,6 @@ class SchedulePreventiveController extends ChangeNotifier {
     this._clock = DateTime.now,
   });
 
-  static const TimeOfDay defaultTime = TimeOfDay(hour: 8, minute: 0);
-
   final SchedulePreventive _schedule;
   final DuplicatePreventive _duplicate;
   final ListStoreTechnicians _listTechnicians;
@@ -73,7 +71,6 @@ class SchedulePreventiveController extends ChangeNotifier {
   List<Technician> _technicians = const [];
   String? _technicianId;
   DateTime? _date;
-  TimeOfDay _time = defaultTime;
   String _description = '';
   bool _saving = false;
   ScheduleFailureType? _failure;
@@ -90,7 +87,6 @@ class SchedulePreventiveController extends ChangeNotifier {
   List<Technician> get technicians => _technicians;
   String? get technicianId => _technicianId;
   DateTime? get date => _date;
-  TimeOfDay get time => _time;
   String get description => _description;
   bool get saving => _saving;
   ScheduleFailureType? get failure => _failure;
@@ -108,10 +104,6 @@ class SchedulePreventiveController extends ChangeNotifier {
           await _loadEquipment(equipmentId);
         case DuplicateOrder(:final order):
           _description = order.description?.trim() ?? '';
-          final scheduled = order.scheduledFor?.toLocal();
-          if (scheduled != null) {
-            _time = TimeOfDay(hour: scheduled.hour, minute: scheduled.minute);
-          }
           await _loadEquipment(order.equipmentId);
         case ScheduleFromAgenda():
           final stores = await _stores.watchAll().first;
@@ -209,18 +201,7 @@ class SchedulePreventiveController extends ChangeNotifier {
     _notify();
   }
 
-  void selectTime(TimeOfDay value) {
-    _time = value;
-    _notify();
-  }
-
   void changeDescription(String value) => _description = value;
-
-  DateTime? get scheduledFor {
-    final day = _date;
-    if (day == null) return null;
-    return DateTime(day.year, day.month, day.day, _time.hour, _time.minute);
-  }
 
   /// Devolve a ordem criada, ou null quando a validação ou a gravação falha
   /// (o motivo fica em [failure] ou [saveFailed]).
@@ -234,14 +215,14 @@ class SchedulePreventiveController extends ChangeNotifier {
         DuplicateOrder(:final order) => await _duplicate(
           scheduler: user,
           orderId: order.id,
-          scheduledFor: scheduledFor,
+          scheduledFor: _date,
           technicianId: _technicianId,
           description: _description,
         ),
         _ => await _schedule(
           scheduler: user,
           equipmentId: _selectedEquipment?.id,
-          scheduledFor: scheduledFor,
+          scheduledFor: _date,
           technicianId: _technicianId,
           description: _description,
         ),

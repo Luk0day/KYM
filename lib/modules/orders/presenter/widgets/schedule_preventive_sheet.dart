@@ -72,15 +72,6 @@ class _SchedulePreventiveSheetState extends State<SchedulePreventiveSheet> {
     if (picked != null) _controller.selectDate(picked);
   }
 
-  Future<void> _pickTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: _controller.time,
-      helpText: 'Horário da preventiva',
-    );
-    if (picked != null) _controller.selectTime(picked);
-  }
-
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     final order = await _controller.submit();
@@ -162,11 +153,7 @@ class _SchedulePreventiveSheetState extends State<SchedulePreventiveSheet> {
         ],
         _TechnicianField(controller: _controller),
         const SizedBox(height: 16),
-        _DateTimeFields(
-          controller: _controller,
-          onPickDate: _pickDate,
-          onPickTime: _pickTime,
-        ),
+        _DateField(controller: _controller, onPickDate: _pickDate),
         const SizedBox(height: 16),
         KymTextField(
           label: 'Descrição (opcional)',
@@ -582,22 +569,16 @@ class _TechniciansNotice extends StatelessWidget {
   }
 }
 
-class _DateTimeFields extends StatelessWidget {
-  const _DateTimeFields({
-    required this.controller,
-    required this.onPickDate,
-    required this.onPickTime,
-  });
+class _DateField extends StatelessWidget {
+  const _DateField({required this.controller, required this.onPickDate});
 
   final SchedulePreventiveController controller;
   final VoidCallback onPickDate;
-  final VoidCallback onPickTime;
 
   @override
   Widget build(BuildContext context) {
     final date = controller.date;
-    final time = controller.time;
-    final dateField = _PickerField(
+    return _PickerField(
       label: 'Data',
       value: date == null
           ? null
@@ -605,29 +586,6 @@ class _DateTimeFields extends StatelessWidget {
       placeholder: 'Escolher data',
       icon: Icons.calendar_today_outlined,
       onTap: onPickDate,
-    );
-    final timeField = _PickerField(
-      label: 'Horário',
-      value: '${twoDigits(time.hour)}:${twoDigits(time.minute)}',
-      placeholder: '',
-      icon: Icons.schedule_outlined,
-      onTap: onPickTime,
-    );
-
-    final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    if (large) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [dateField, const SizedBox(height: 16), timeField],
-      );
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(flex: 3, child: dateField),
-        const SizedBox(width: 12),
-        Expanded(flex: 2, child: timeField),
-      ],
     );
   }
 }

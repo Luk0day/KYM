@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/modules/equipment/domain/entities/equipment.dart';
 import 'package:kym/modules/equipment/domain/entities/equipment_status.dart';
@@ -148,13 +147,12 @@ void main() {
       expect(c.techniciansStatus, TechniciansStatus.error);
     });
 
-    test('salva com data, horário, técnico e descrição', () async {
+    test('salva com data, técnico e descrição', () async {
       final c = build(const ScheduleFromEquipment('e1'));
       await c.load();
       c
         ..selectTechnician('tec-2')
         ..selectDate(DateTime(2026, 12, 3, 23))
-        ..selectTime(const TimeOfDay(hour: 14, minute: 30))
         ..changeDescription('Limpeza');
 
       final order = await c.submit();
@@ -163,18 +161,18 @@ void main() {
       final created =
           verify(() => orders.create(captureAny())).captured.single as NewOrder;
       expect(created.assignedTo, 'tec-2');
-      expect(created.scheduledFor, DateTime(2026, 12, 3, 14, 30));
+      expect(created.scheduledFor, DateTime(2026, 12, 3));
       expect(created.description, 'Limpeza');
       expect(c.saving, isFalse);
       expect(c.failure, isNull);
     });
 
-    test('horário padrão é 8h', () async {
+    test('guarda só o dia escolhido', () async {
       final c = build(const ScheduleFromEquipment('e1'));
       await c.load();
-      c.selectDate(DateTime(2026, 12, 3));
+      c.selectDate(DateTime(2026, 12, 3, 22, 15));
 
-      expect(c.scheduledFor, DateTime(2026, 12, 3, 8));
+      expect(c.date, DateTime(2026, 12, 3));
       expect(c.today, DateTime(2026, 11, 29));
     });
 
@@ -295,13 +293,12 @@ void main() {
       when(() => orders.findById('origem')).thenAnswer((_) async => source);
     });
 
-    test('traz técnico, horário e descrição da original', () async {
+    test('traz técnico e descrição da original', () async {
       final c = build(DuplicateOrder(source));
       await c.load();
 
       expect(c.isDuplicate, isTrue);
       expect(c.technicianId, 'tec-2');
-      expect(c.time, const TimeOfDay(hour: 14, minute: 30));
       expect(c.description, 'Limpeza dos filtros');
       expect(c.date, isNull);
     });
@@ -326,7 +323,7 @@ void main() {
       expect(await c.submit(), isNotNull);
       final created =
           verify(() => orders.create(captureAny())).captured.single as NewOrder;
-      expect(created.scheduledFor, DateTime(2026, 12, 10, 14, 30));
+      expect(created.scheduledFor, DateTime(2026, 12, 10));
       expect(created.assignedTo, 'tec-2');
       expect(created.description, 'Limpeza e troca do filtro');
     });

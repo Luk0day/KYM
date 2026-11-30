@@ -20,8 +20,9 @@ class SchedulePreventive {
   final DateTime Function() _clock;
 
   /// A loja vem do próprio equipamento, para a ordem nunca apontar para um
-  /// equipamento de outra loja (o RLS recusaria o envio). A data é comparada
-  /// só pelo dia: hoje vale, ontem não.
+  /// equipamento de outra loja (o RLS recusaria o envio). A coluna
+  /// `scheduled_for` é `date`, então a ordem guarda só o dia: hoje vale,
+  /// ontem não.
   Future<MaintenanceOrder> call({
     required AuthenticatedUser scheduler,
     required String? equipmentId,
@@ -58,7 +59,7 @@ class SchedulePreventive {
         type: OrderType.preventiva,
         status: OrderStatus.agendada,
         description: text == null || text.isEmpty ? null : text,
-        scheduledFor: scheduledFor,
+        scheduledFor: dateOnly(scheduledFor),
         openedBy: scheduler.id,
         assignedTo: technicianId,
       ),

@@ -112,7 +112,7 @@ void main() {
     expect(find.text('Câmara fria · CF-01'), findsOneWidget);
     expect(find.text('Atribuídos à Loja Centro'), findsOneWidget);
     expect(find.text('Escolher data'), findsOneWidget);
-    expect(find.text('08:00'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Horário')), findsNothing);
 
     await t.tap(find.text('Marina Souza'));
     await pickDecember3(t);
@@ -123,7 +123,7 @@ void main() {
 
     expect(find.byType(SchedulePreventiveSheet), findsNothing);
     expect(result?.assignedTo, 'tec-2');
-    expect(result?.scheduledFor, DateTime(2026, 12, 3, 8));
+    expect(result?.scheduledFor, DateTime(2026, 12, 3));
     expect(result?.description, 'Limpeza dos filtros');
   });
 
@@ -136,16 +136,6 @@ void main() {
     expect(find.text('Escolha o técnico.'), findsOneWidget);
     expect(find.byType(SchedulePreventiveSheet), findsOneWidget);
     verifyNever(() => orders.create(any()));
-  });
-
-  testWidgets('muda o horário pelo relógio', (t) async {
-    await open(t);
-    await t.tap(find.bySemanticsLabel(RegExp('^Horário:')));
-    await t.pumpAndSettle();
-    await t.tap(find.text('OK'));
-    await t.pumpAndSettle();
-
-    expect(find.text('08:00'), findsOneWidget);
   });
 
   testWidgets('sem internet avisa e tenta de novo', (t) async {
@@ -220,7 +210,6 @@ void main() {
 
     expect(find.text('Duplicar preventiva'), findsNWidgets(2));
     expect(find.text('Troca do filtro'), findsOneWidget);
-    expect(find.text('10:00'), findsOneWidget);
   });
 
   testWidgets('fecha pelo X sem devolver nada', (t) async {

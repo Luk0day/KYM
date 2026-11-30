@@ -99,7 +99,7 @@ void main() {
     await _settle(tester);
 
     expect(find.byType(SchedulePreventiveSheet), findsNothing);
-    expect(find.text('Preventiva agendada para 06/11, 08:00.'), findsOneWidget);
+    expect(find.text('Preventiva agendada para 06/11/2026.'), findsOneWidget);
 
     final queued = await tester.runAsync(() => db.outboxDao.listPending());
     final payload = jsonDecode(queued!.single.payload) as Map<String, dynamic>;

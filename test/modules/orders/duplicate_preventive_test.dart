@@ -59,7 +59,7 @@ void main() {
     expect(copy.storeId, 'loja-1');
     expect(copy.description, 'Limpeza dos filtros');
     expect(copy.assignedTo, 'tec-1');
-    expect(copy.scheduledFor, DateTime(2026, 12, 1, 9));
+    expect(copy.scheduledFor, DateTime(2026, 12, 1));
     expect(copy.status, OrderStatus.agendada);
     expect(copy.openedBy, 'gestor-1');
     expect(order.id, isNot('origem'));

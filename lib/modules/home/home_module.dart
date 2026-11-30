@@ -81,11 +81,7 @@ class HomeModule extends Module {
     final when = order?.scheduledFor;
     if (when == null || !context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Preventiva agendada para ${formatWhen(when, clock.now())}.',
-        ),
-      ),
+      SnackBar(content: Text('Preventiva agendada para ${formatDate(when)}.')),
     );
   }
 
