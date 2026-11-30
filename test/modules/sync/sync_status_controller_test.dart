@@ -39,9 +39,10 @@ void main() {
   }
 
   group('SyncStatusController', () {
-    test('começa neutro e segue a situação calculada', () async {
+    test('começa aguardando e segue a situação calculada', () async {
       final controller = build();
-      expect(controller.status.phase, SyncPhase.unavailable);
+      // Antes das fontes emitirem: aguardando, não "sincronização desligada".
+      expect(controller.status.phase, SyncPhase.waiting);
 
       await pumpEventQueue();
       expect(controller.status.phase, SyncPhase.synced);
