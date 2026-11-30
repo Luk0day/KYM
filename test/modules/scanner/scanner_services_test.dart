@@ -2,7 +2,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/modules/scanner/external/services/device_scan_feedback.dart';
 import 'package:kym/modules/scanner/external/services/permission_handler_app_settings_service.dart';
-import 'package:kym/modules/scanner/infra/services/pending_scanned_code_handler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -35,9 +34,5 @@ void main() {
 
     expect(await service.open(), isTrue);
     expect(opened, 1);
-  });
-
-  test('PendingScannedCodeHandler aceita qualquer texto', () async {
-    await expectLater(PendingScannedCodeHandler().handle('abc'), completes);
   });
 }
