@@ -171,9 +171,12 @@ O app funciona offline: cada alteração é gravada primeiro no banco local (Dri
 Quando o mesmo registro é alterado em dois aparelhos antes de sincronizar, vale esta regra:
 
 1. **Último a gravar vence**, considerando o registro inteiro e o `updated_at` do servidor.
-2. **Ordem concluída ou cancelada é final.** Só o gestor altera uma ordem `concluida` ou `cancelada`. Para os outros perfis, o banco recusa a alteração (trigger `guard_closed_order`, erro `KY409`). O app trata essa recusa como conflito: descarta a alteração local, baixa a versão do servidor e avisa o usuário. Não tenta de novo.
-3. **O trabalho de campo não se perde.** Checklist, fotos, assinatura e visitas são só inserções de quem está na loja, sem edição concorrente. Numa ordem cancelada pelo gestor enquanto o técnico trabalhava offline, esses registros sobem normalmente, mas a ordem continua cancelada.
-4. **Pendência local protege o registro.** Enquanto houver item na fila para um registro, a baixada não sobrescreve a versão local.
+2. **Ordem concluída ou cancelada é final.** Só o gestor altera uma ordem `concluida` ou `cancelada`. Para os outros perfis, o banco recusa a alteração (trigger `guard_closed_order`, erro `KY409`). O app trata essa recusa como conflito: descarta a alteração local, baixa a versão do servidor e avisa o usuário. Não tenta de novo. Reenviar o que já está gravado não é conflito (a resposta do primeiro envio pode ter se perdido), e sem usuário logado (SQL Editor) o trigger não bloqueia.
+3. **Ordem fora do alcance também é conflito.** Se o gestor reatribui a ordem a outro técnico ou a apaga, a RLS esconde a linha e o update volta sem linhas. Para `maintenance_orders`, o app trata isso como conflito: avisa o usuário e a baixada completa tira a ordem do aparelho.
+4. **O trabalho de campo não se perde.** Checklist, fotos, assinatura e visitas são só inserções de quem está na loja, sem edição concorrente. Numa ordem cancelada pelo gestor enquanto o técnico trabalhava offline, esses registros sobem normalmente, mas a ordem continua cancelada.
+5. **Pendência local protege o registro.** Enquanto houver item na fila para um registro, a baixada não sobrescreve a versão local.
+
+**Para quem implementa a execução da ordem (B36 em diante):** depois que o update com `status = concluida` chega ao servidor, qualquer outro update do técnico nessa ordem é recusado como conflito e descartado. Envie a conclusão junto com os últimos campos da ordem (anotações, datas) num update só, ou deixe a conclusão por último na fila.
 
 O aviso aparece no selo ("1 alteração descartada") e, ao tocar nele, o resumo lista o que foi descartado (por exemplo, "A ordem de Freezer · Loja Centro foi alterada por outra pessoa") até o usuário tocar em **Entendi**.
 
