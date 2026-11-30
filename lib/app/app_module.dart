@@ -14,6 +14,7 @@ import '../modules/orders/domain/repositories/order_repository.dart';
 import '../modules/orders/domain/usecases/duplicate_preventive.dart';
 import '../modules/orders/domain/usecases/schedule_preventive.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
+import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
@@ -45,6 +46,7 @@ class AppModule extends Module {
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
     TechnicianDataSource Function()? technicianDataSourceFactory,
+    this.showGoogleSignIn = true,
   }) : databaseFactory = databaseFactory ?? AppDatabase.new,
        technicianDataSourceFactory =
            technicianDataSourceFactory ?? FakeTechnicianDataSource.new;
@@ -65,6 +67,9 @@ class AppModule extends Module {
 
   /// Lista de técnicos por loja (B44), lida online do Supabase.
   final TechnicianDataSource Function() technicianDataSourceFactory;
+
+  /// Some no iOS enquanto o Google Sign-In nativo não estiver configurado.
+  final bool showGoogleSignIn;
 
   @override
   void register(ModularContext c) {
@@ -102,12 +107,14 @@ class AppModule extends Module {
           dataSourceFactory: authDataSourceFactory,
           authenticatedRoute: HomeRoutes.root,
           recoveryStoreFactory: recoveryStoreFactory,
+          showGoogleSignIn: showGoogleSignIn,
         ),
       )
       ..module(AgendaModule(clock: agendaClock))
       ..module(HomeModule())
       ..module(EquipmentModule())
-      ..module(StoresModule())
+      ..module(StoresModule(syncService: sync))
+      ..module(QrCodesModule())
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
 }

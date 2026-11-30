@@ -74,7 +74,7 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byType(DropdownButtonFormField<String>).last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Nobreak').last);
+    await tester.tap(find.text('Nobreak · SN-2026-0004').last);
     await _settle(tester);
 
     expect(find.text('Técnico Teste'), findsOneWidget);

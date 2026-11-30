@@ -44,6 +44,7 @@ Future<void> main() async {
         syncService: syncService,
         recoveryStoreFactory: SecureKeyValueStore.new,
         technicianDataSourceFactory: createTechnicianDataSource,
+        showGoogleSignIn: Env.showGoogleSignIn,
       ),
       child: const KymApp(),
     ),

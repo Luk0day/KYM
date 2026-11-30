@@ -24,6 +24,10 @@ import '../orders/domain/usecases/duplicate_preventive.dart';
 import '../orders/domain/usecases/schedule_preventive.dart';
 import '../orders/presenter/controllers/schedule_preventive_controller.dart';
 import '../orders/presenter/widgets/schedule_preventive_sheet.dart';
+import '../qr_codes/presenter/controllers/qr_stores_controller.dart';
+import '../qr_codes/presenter/controllers/store_qr_codes_controller.dart';
+import '../qr_codes/presenter/pages/qr_codes_page.dart';
+import '../qr_codes/presenter/pages/store_qr_codes_page.dart';
 import '../stores/domain/repositories/store_repository.dart';
 import '../stores/presenter/controllers/store_detail_controller.dart';
 import '../stores/presenter/controllers/stores_controller.dart';
@@ -155,6 +159,21 @@ class HomeModule extends Module {
           );
         },
       )
+      // QR Codes de uma loja (B47): só o gestor, por cima da casca.
+      ..route(
+        HomeRoutes.qrCodesLojaPath,
+        guards: [_guard(AppDestination.qrCodes)],
+        provide: (scoped) {
+          scoped.addChangeNotifier<StoreQrCodesController>(
+            StoreQrCodesController.new,
+          );
+        },
+        child: (context, state) => StoreQrCodesPage(
+          storeId: state.params['id']!,
+          controller: context.read<StoreQrCodesController>(),
+          onBack: () => context.pop(),
+        ),
+      )
       ..route(
         '/',
         guards: [_shellGuard],
@@ -213,9 +232,15 @@ class HomeModule extends Module {
           ..route(
             HomeRoutes.qrCodesPath,
             guards: [_guard(AppDestination.qrCodes)],
-            child: (context, _) => const TabPlaceholderPage(
-              title: 'QR Codes',
-              subtitle: 'Gere e imprima as etiquetas para campo',
+            provide: (scoped) {
+              scoped.addChangeNotifier<QrStoresController>(
+                QrStoresController.new,
+              );
+            },
+            child: (context, _) => QrCodesPage(
+              controller: context.read<QrStoresController>(),
+              onStoreSelected: (store) =>
+                  context.pushNamed(HomeRoutes.qrCodesLoja(store.id)),
             ),
           )
           ..route(
