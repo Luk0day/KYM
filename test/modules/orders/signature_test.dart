@@ -422,27 +422,27 @@ void main() {
   );
 
   test(
-    'migração da v7 para a v8 cria as assinaturas sem perder dados',
+    'migração da v8 para a v9 cria as assinaturas sem perder dados',
     () async {
       final dir = await Directory.systemTemp.createTemp('kym_migration');
       addTearDown(() => dir.delete(recursive: true));
       final file = File('${dir.path}/kym.sqlite');
 
-      final v7 = local.AppDatabase.forTesting(NativeDatabase(file));
-      await v7.storesDao.upsert(
+      final v8 = local.AppDatabase.forTesting(NativeDatabase(file));
+      await v8.storesDao.upsert(
         local.StoresCompanion.insert(id: 's1', name: 'Loja', qrToken: 'q'),
       );
-      await v7.customStatement('DROP TRIGGER signatures_orphan_file');
-      await v7.customStatement('DROP TABLE signatures');
-      await v7.customStatement('PRAGMA user_version = 7');
-      await v7.close();
+      await v8.customStatement('DROP TRIGGER signatures_orphan_file');
+      await v8.customStatement('DROP TABLE signatures');
+      await v8.customStatement('PRAGMA user_version = 8');
+      await v8.close();
 
-      final v8 = local.AppDatabase.forTesting(NativeDatabase(file));
-      addTearDown(v8.close);
+      final v9 = local.AppDatabase.forTesting(NativeDatabase(file));
+      addTearDown(v9.close);
 
-      expect((await v8.storesDao.findById('s1'))?.name, 'Loja');
-      expect(await v8.signaturesDao.findByOrder('o1'), isNull);
-      final triggers = await v8
+      expect((await v9.storesDao.findById('s1'))?.name, 'Loja');
+      expect(await v9.signaturesDao.findByOrder('o1'), isNull);
+      final triggers = await v9
           .customSelect(
             "SELECT name FROM sqlite_master WHERE type = 'trigger' "
             "AND name = 'signatures_orphan_file'",
