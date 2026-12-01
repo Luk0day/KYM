@@ -32,6 +32,7 @@ class EquipmentDetailPage extends StatefulWidget {
     required this.onBack,
     this.currentUserId,
     this.clock = DateTime.now,
+    this.onRegisterMaintenance,
     this.onEdit,
     this.onSchedulePreventive,
     this.onDuplicatePreventive,
@@ -46,6 +47,8 @@ class EquipmentDetailPage extends StatefulWidget {
   /// Relógio injetável, para "Hoje" e "Amanhã" nos testes.
   final DateTime Function() clock;
 
+  /// Abre o registro da ordem (B36). Nulo deixa o botão desabilitado.
+  final ValueChanged<String>? onRegisterMaintenance;
   /// Abre a edição (B29). Nulo deixa o botão do gestor desabilitado.
   final VoidCallback? onEdit;
 
@@ -96,6 +99,7 @@ class _EquipmentDetailPageState extends State<EquipmentDetailPage> {
                     detail: detail,
                     role: widget.role,
                     currentUserId: widget.currentUserId,
+                    onRegisterMaintenance: widget.onRegisterMaintenance,
                     onEdit: widget.onEdit,
                     onSchedulePreventive: widget.onSchedulePreventive,
                   ),
@@ -527,13 +531,15 @@ class _TimelineItem extends StatelessWidget {
 }
 
 /// Ações por perfil (B15), fixas no rodapé como no Figma. Ficam desabilitadas
-/// até as telas de destino existirem: B34 (chamado), B36 (registro) e B47
-/// (QR Code). A edição (B29) abre pelo [onEdit].
+/// até as telas de destino existirem: B34 (chamado) e B47 (QR Code). O
+/// registro (B36) abre pelo [onRegisterMaintenance] e a edição (B29) pelo
+/// [onEdit].
 class _Actions extends StatelessWidget {
   const _Actions({
     required this.detail,
     required this.role,
     required this.currentUserId,
+    this.onRegisterMaintenance,
     this.onEdit,
     this.onSchedulePreventive,
   });
@@ -541,12 +547,15 @@ class _Actions extends StatelessWidget {
   final EquipmentDetail detail;
   final UserRole role;
   final String? currentUserId;
+  final ValueChanged<String>? onRegisterMaintenance;
   final VoidCallback? onEdit;
   final VoidCallback? onSchedulePreventive;
 
   @override
   Widget build(BuildContext context) {
     final userId = currentUserId;
+    final order = userId == null ? null : detail.openOrderAssignedTo(userId);
+    final register = onRegisterMaintenance;
     final schedule = role.canScheduleMaintenance ? onSchedulePreventive : null;
     final buttons = <Widget>[
       if (schedule != null)
@@ -565,14 +574,11 @@ class _Actions extends StatelessWidget {
           leading: const Icon(Icons.error_outline, size: 20),
           onPressed: null,
         ),
-      // TODO(B36): registrar a manutenção da ordem atribuída ao técnico.
-      if (role.canRegisterMaintenance &&
-          userId != null &&
-          detail.hasOpenOrderAssignedTo(userId))
-        const KymButton(
+      if (role.canRegisterMaintenance && order != null)
+        KymButton(
           label: 'Registrar manutenção',
-          leading: Icon(Icons.assignment_turned_in_outlined, size: 20),
-          onPressed: null,
+          leading: const Icon(Icons.assignment_turned_in_outlined, size: 20),
+          onPressed: register == null ? null : () => register(order.id),
         ),
       if (role.canEditEquipment)
         KymButton(

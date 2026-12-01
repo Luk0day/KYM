@@ -6,6 +6,7 @@ import 'package:kym/app/sync/incremental_puller.dart';
 import 'package:kym/app/sync/infra/remote_sync_datasource.dart';
 import 'package:kym/app/sync/sync_exception.dart';
 import 'package:kym/app/sync/sync_service.dart';
+import 'package:kym/modules/orders/infra/repositories/maintenance_record_repository_impl.dart';
 
 import 'fake_remote_sync_datasource.dart';
 import 'server_rows.dart';
@@ -189,6 +190,47 @@ void main() {
     expect(local!.status, OrderStatus.cancelada);
     expect(await db.syncConflictsDao.watchActive().first, hasLength(1));
   });
+
+  test(
+    'cancelada pelo gestor e iniciada offline: o checklist sobe e a ordem '
+    'fica cancelada',
+    () async {
+      await seed(serverStatus: 'agendada');
+      remote.serverUpsert(
+        'maintenance_orders',
+        serverOrder('o1', 'e1', 's1', status: 'cancelada', at: 60),
+      );
+      // O técnico abre o registro offline (B36): o início e o checklist vão
+      // para a fila, e ele marca um item antes de sair da tela.
+      final record = MaintenanceRecordRepositoryImpl(db, clock: () => now);
+      await record.start(
+        'o1',
+        startedAt: now,
+        checklist: const ['Limpar filtro', 'Verificar dreno'],
+        actorId: 'u1',
+      );
+      final items = await db.checklistItemsDao.watchByOrder('o1').first;
+      await record.setItemDone(items.first.id, true);
+      await record.submitDraft('o1', actorId: 'u1');
+      guardClosedOrders();
+
+      final result = await service.sync();
+
+      // Só o início é conflito; os dois itens e a marcação sobem.
+      expect(result.conflicts, 1);
+      expect(result.sent, 3);
+      final server = remote.rows['checklist_items']!;
+      expect(server.keys, unorderedEquals(items.map((i) => i.id)));
+      expect(server[items.first.id]!['done'], isTrue);
+      expect(remote.rows['maintenance_orders']!['o1']!['status'], 'cancelada');
+      expect(
+        (await db.maintenanceOrdersDao.findById('o1'))!.status,
+        OrderStatus.cancelada,
+      );
+      expect(await db.outboxDao.listUnsent(), isEmpty);
+      expect(await db.syncConflictsDao.watchActive().first, hasLength(1));
+    },
+  );
 
   test('outras alterações da mesma ordem também são descartadas', () async {
     await seed();

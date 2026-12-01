@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import 'daos/checklist_items_dao.dart';
 import 'daos/equipments_dao.dart';
 import 'daos/maintenance_orders_dao.dart';
 import 'daos/outbox_dao.dart';
@@ -27,6 +28,7 @@ part 'app_database.g.dart';
     SyncState,
     SyncConflicts,
     OrphanFiles,
+    ChecklistItems,
   ],
   daos: [
     StoresDao,
@@ -36,6 +38,7 @@ part 'app_database.g.dart';
     OutboxDao,
     PullDao,
     SyncConflictsDao,
+    ChecklistItemsDao,
     VisitsDao,
   ],
 )
@@ -67,7 +70,7 @@ class AppDatabase extends _$AppDatabase {
       ];
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -103,6 +106,19 @@ class AppDatabase extends _$AppDatabase {
             await m.create(photosOrphanFile);
           }
           if (from < 7) {
+            // B36: checklist da ordem e rascunho das observações.
+            await m.createTable(checklistItems);
+            await m.createIndex(checklistOrderIdx);
+            // Banco parcial (ex.: só a outbox, como no teste da v1) não tem a
+            // tabela de ordens para receber a coluna.
+            if (await _hasTable(maintenanceOrders.actualTableName)) {
+              await m.addColumn(
+                maintenanceOrders,
+                maintenanceOrders.notesPendingPush,
+              );
+            }
+          }
+          if (from < 8) {
             // B33: visitas (check-in e check-out).
             await m.createTable(visits);
             await m.createIndex(visitsStoreTechnicianIdx);
@@ -113,4 +129,12 @@ class AppDatabase extends _$AppDatabase {
           await customStatement('PRAGMA foreign_keys = ON');
         },
       );
+
+  Future<bool> _hasTable(String name) async {
+    final rows = await customSelect(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+      variables: [Variable.withString(name)],
+    ).get();
+    return rows.isNotEmpty;
+  }
 }

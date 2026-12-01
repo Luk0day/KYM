@@ -38,6 +38,7 @@ void main() {
       ..serverUpsert('stores', serverStore('s2', at: 1))
       ..serverUpsert('equipment', serverEquipment('e1', 's1'))
       ..serverUpsert('maintenance_orders', serverOrder('o1', 'e1', 's1'))
+      ..serverUpsert('checklist_items', serverChecklistItem('c1', 'o1'))
       ..serverUpsert('photos', serverPhoto('p1', 'o1'));
   }
 
@@ -47,11 +48,18 @@ void main() {
 
       final result = await puller().pull();
 
-      expect(result.written, 5);
+      expect(result.written, 6);
       expect(result.deleted, 0);
       expect(
         remote.fetches.map((f) => f.$1),
-        ['stores', 'visits', 'equipment', 'maintenance_orders', 'photos'],
+        [
+          'stores',
+          'visits',
+          'equipment',
+          'maintenance_orders',
+          'checklist_items',
+          'photos',
+        ],
       );
       expect(remote.fetches.every((f) => f.$2 == null), isTrue);
 
@@ -69,6 +77,11 @@ void main() {
       expect(order!.type, OrderType.corretiva);
       expect(order.status, OrderStatus.aberta);
       expect(order.scheduledFor, DateTime(2026, 11, 20));
+
+      final item = await db.checklistItemsDao.findById('c1');
+      expect(item!.description, 'Item c1');
+      expect(item.done, isFalse);
+      expect(item.pendingPush, isFalse);
 
       final photo = await db.photosDao.findById('p1');
       expect(photo!.kind, PhotoKind.chamado);
@@ -208,6 +221,38 @@ void main() {
         OrderStatus.emAndamento,
       );
       expect(result.skipped, greaterThanOrEqualTo(1));
+    });
+
+    test('não sobrescreve o rascunho do registro de manutenção', () async {
+      seedServer();
+      await puller().pull();
+      // O técnico marcou o item e escreveu observações; nada foi à outbox.
+      await db.checklistItemsDao.setDone('c1', true);
+      await (db.update(db.maintenanceOrders)..where((o) => o.id.equals('o1')))
+          .write(
+        const MaintenanceOrdersCompanion(
+          notes: Value('trocado o filtro'),
+          notesPendingPush: Value(true),
+        ),
+      );
+      remote
+        ..serverUpsert(
+          'checklist_items',
+          serverChecklistItem('c1', 'o1', at: 60),
+        )
+        ..serverUpsert(
+          'maintenance_orders',
+          serverOrder('o1', 'e1', 's1', at: 60),
+        );
+
+      await puller().pull(full: true);
+
+      final item = (await db.checklistItemsDao.findById('c1'))!;
+      expect(item.done, isTrue);
+      expect(item.pendingPush, isTrue);
+      final order = (await db.maintenanceOrdersDao.findById('o1'))!;
+      expect(order.notes, 'trocado o filtro');
+      expect(order.notesPendingPush, isTrue);
     });
 
     test('o pai de uma pendência continua sendo atualizado', () async {
@@ -554,7 +599,7 @@ void main() {
       seedServer();
       await puller().pull();
 
-      expect(await db.pullDao.clearState(), 5);
+      expect(await db.pullDao.clearState(), 6);
       remote.fetches.clear();
       await puller().pull();
 

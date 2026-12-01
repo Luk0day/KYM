@@ -15,6 +15,7 @@ import '../modules/orders/domain/repositories/order_repository.dart';
 import '../modules/orders/domain/usecases/duplicate_preventive.dart';
 import '../modules/orders/domain/usecases/schedule_preventive.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
+import '../modules/orders/orders_module.dart';
 import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
@@ -42,6 +43,7 @@ import '../modules/visits/domain/services/visit_clock.dart';
 import '../modules/visits/infra/repositories/visit_repository_impl.dart';
 import '../modules/visits/visits_module.dart';
 import 'database/app_database.dart';
+import 'database/daos/checklist_items_dao.dart';
 import 'database/daos/equipments_dao.dart';
 import 'database/daos/maintenance_orders_dao.dart';
 import 'database/daos/outbox_dao.dart';
@@ -165,6 +167,9 @@ class AppModule extends Module {
       )
       ..addLazySingleton<PhotosDao>((AppDatabase db) => db.photosDao)
       ..addLazySingleton<OutboxDao>((AppDatabase db) => db.outboxDao)
+      ..addLazySingleton<ChecklistItemsDao>(
+        (AppDatabase db) => db.checklistItemsDao,
+      )
       ..addLazySingleton<SyncConflictsDao>(
         (AppDatabase db) => db.syncConflictsDao,
       )
@@ -199,6 +204,7 @@ class AppModule extends Module {
       ..module(DashboardModule())
       ..module(HomeModule())
       ..module(EquipmentModule())
+      ..module(OrdersModule())
       ..module(
         StoresModule(
           syncService: sync,

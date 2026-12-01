@@ -108,7 +108,7 @@ class PullTable<T extends Table, D> {
 }
 
 /// Tabelas baixadas, na ordem das chaves estrangeiras: o pai chega antes do
-/// filho. checklist_items e signatures entram quando ganharem espelho no Drift.
+/// filho. signatures entra quando ganhar espelho no Drift.
 final List<PullTable<Table, dynamic>> pullTables = [
   PullTable<$StoresTable, Store>(
     remote: 'stores',
@@ -138,6 +138,13 @@ final List<PullTable<Table, dynamic>> pullTables = [
       'store_id': (db) => db.stores,
       'equipment_id': (db) => db.equipments,
     },
+  ),
+  // O checklist criado em outro aparelho (B36) chega por aqui.
+  PullTable<$ChecklistItemsTable, ChecklistItem>(
+    remote: 'checklist_items',
+    local: (db) => db.checklistItems,
+    map: _checklistItem,
+    parents: {'order_id': (db) => db.maintenanceOrders},
   ),
   PullTable<$PhotosTable, Photo>(
     remote: 'photos',
@@ -228,6 +235,21 @@ PulledRow<MaintenanceOrder> _order(Map<String, dynamic> j, DateTime syncedAt) {
   return PulledRow(id: row.id.value, insert: row);
 }
 
+PulledRow<ChecklistItem> _checklistItem(
+  Map<String, dynamic> j,
+  DateTime syncedAt,
+) {
+  final row = ChecklistItemsCompanion(
+    id: Value(_text(j, 'id')),
+    orderId: Value(_text(j, 'order_id')),
+    description: Value(_text(j, 'description')),
+    done: Value(_bool(j, 'done')),
+    position: Value(_int(j, 'position')),
+    syncedAt: Value(syncedAt),
+  );
+  return PulledRow(id: row.id.value, insert: row);
+}
+
 PulledRow<Photo> _photo(Map<String, dynamic> j, DateTime syncedAt) {
   final update = PhotosCompanion(
     id: Value(_text(j, 'id')),
@@ -263,6 +285,12 @@ double? _doubleOrNull(Map<String, dynamic> j, String key) {
   if (value == null) return null;
   if (value is num) return value.toDouble();
   throw FormatException('campo "$key" não é número', value);
+}
+
+int _int(Map<String, dynamic> j, String key) {
+  final value = j[key];
+  if (value is int) return value;
+  throw FormatException('campo "$key" não é inteiro', value);
 }
 
 bool _bool(Map<String, dynamic> j, String key) {

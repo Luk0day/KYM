@@ -286,18 +286,18 @@ void main() {
     expect(row!.syncedAt, isNotNull);
   });
 
-  test('migração da v6 cria a tabela de visitas sem apagar dados', () async {
-    final dir = await Directory.systemTemp.createTemp('kym_v6_');
+  test('migração da v7 cria a tabela de visitas sem apagar dados', () async {
+    final dir = await Directory.systemTemp.createTemp('kym_v7_');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/kym.sqlite');
 
-    // Banco na v6: tudo menos visits.
+    // Banco na v7: tudo menos visits.
     final old = AppDatabase.forTesting(NativeDatabase(file));
     await old.storesDao.upsert(
       StoresCompanion.insert(id: 'antiga', name: 'Antiga', qrToken: 'qr-a'),
     );
     await old.customStatement('DROP TABLE visits');
-    await old.customStatement('PRAGMA user_version = 6');
+    await old.customStatement('PRAGMA user_version = 7');
     await old.close();
 
     final upgraded = AppDatabase.forTesting(NativeDatabase(file));

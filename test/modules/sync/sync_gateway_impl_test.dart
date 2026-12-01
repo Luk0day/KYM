@@ -252,6 +252,7 @@ void main() {
       notice(OutboxEntity.storeAssignment).subject,
       ConflictSubject.store,
     );
+    expect(notice(OutboxEntity.checklistItem).subject, ConflictSubject.order);
   });
 
   test('aviso de atribuição cita a loja pelo id composto', () async {

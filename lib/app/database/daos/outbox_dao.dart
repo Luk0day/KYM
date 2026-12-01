@@ -343,6 +343,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       OutboxEntity.visit => (db.update(db.visits)
             ..where((t) => t.id.equals(id)))
           .write(VisitsCompanion(syncedAt: Value(at))),
+      OutboxEntity.checklistItem => (db.update(db.checklistItems)
+            ..where((t) => t.id.equals(id)))
+          .write(ChecklistItemsCompanion(syncedAt: Value(at))),
       // Sem espelho local: não há registro a marcar.
       OutboxEntity.storeAssignment => Future<int>.value(0),
     };
