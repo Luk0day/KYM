@@ -11,6 +11,8 @@ QR Code, checklist, fotos e assinatura, mesmo sem internet.
 ![Plataformas](https://img.shields.io/badge/plataformas-Android%20%7C%20iOS-lightgrey)
 ![Status](https://img.shields.io/badge/status-em%20desenvolvimento-F2664D)
 
+**[Detalhes técnicos do projeto →](docs/detalhes.md)**
+
 </div>
 
 ## Por que o KYM existe
