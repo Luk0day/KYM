@@ -10,6 +10,7 @@ import 'package:kym/modules/home/home_routes.dart';
 import 'package:kym/modules/home/presenter/pages/shell_page.dart';
 import 'package:kym/modules/scanner/presenter/pages/scanner_page.dart';
 import 'package:kym/modules/scanner/scanner_routes.dart';
+import 'package:kym/modules/sync/presenter/widgets/sync_status_badge.dart';
 import 'package:kym/shared/presenter/widgets/kym_bottom_nav_bar.dart';
 
 /// Como `testWidgets`, mas desmonta o app no fim: ao cancelar os streams da aba
@@ -291,6 +292,25 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.byType(KymBottomNavBar), findsOneWidget);
+    });
+
+    shellTest('indicador de sync no Painel, nas Lojas e no Perfil', (
+      tester,
+    ) async {
+      await _pumpApp(tester);
+      await _signIn(tester, 'tecnico@kym.test');
+
+      // Modo fake: sem sincronização, o selo fica neutro.
+      for (final tab in ['Painel', 'Lojas', 'Perfil']) {
+        await tester.tap(find.text(tab).last);
+        await tester.pumpAndSettle();
+        expect(find.byType(SyncStatusBadge), findsOneWidget, reason: tab);
+        expect(find.text('Sem sincronização'), findsOneWidget, reason: tab);
+      }
+
+      await tester.tap(find.byType(SyncStatusBadge));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('desligada'), findsOneWidget);
     });
 
     shellTest('barra segue as diretrizes de acessibilidade', (tester) async {

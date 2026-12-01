@@ -54,6 +54,7 @@ class KymTextField extends StatelessWidget {
   /// Dica fixa abaixo do campo.
   final String? helperText;
 
+  /// Com mais de uma linha vira área de texto (ex.: descrição da ordem);
   /// `null` deixa o campo crescer com o texto (observações).
   final int? maxLines;
   final int? minLines;

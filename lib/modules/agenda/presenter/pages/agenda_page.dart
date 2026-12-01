@@ -14,11 +14,18 @@ import '../widgets/agenda_cards.dart';
 import '../widgets/agenda_filters.dart';
 
 class AgendaPage extends StatefulWidget {
-  const AgendaPage({super.key, this.onOrderSelected});
+  const AgendaPage({
+    super.key,
+    this.onOrderSelected,
+    this.onSchedulePreventive,
+  });
 
   /// Abre o registro de manutenção da ordem (B36). Nulo: os cartões não
   /// abrem nada e o botão de próxima vistoria some (perfis sem registro).
   final ValueChanged<AgendaItem>? onOrderSelected;
+
+  /// Botão do gestor para agendar uma preventiva (B44). Nulo o esconde.
+  final VoidCallback? onSchedulePreventive;
 
   @override
   State<AgendaPage> createState() => _AgendaPageState();
@@ -89,13 +96,29 @@ class _AgendaPageState extends State<AgendaPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: ListenableBuilder(
-          listenable: _controller,
-          builder: (context, _) => ListView(
-            controller: _scroll,
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [..._buildTop(), ..._buildBody()],
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListenableBuilder(
+                listenable: _controller,
+                builder: (context, _) => ListView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.only(bottom: 24),
+                  children: [..._buildTop(), ..._buildBody()],
+                ),
+              ),
+            ),
+            if (widget.onSchedulePreventive != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: KymButton(
+                  label: 'Agendar preventiva',
+                  leading: const Icon(Icons.event_available_outlined, size: 20),
+                  onPressed: widget.onSchedulePreventive,
+                ),
+              ),
+          ],
         ),
       ),
     );
