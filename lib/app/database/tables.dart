@@ -155,6 +155,37 @@ class Photos extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Assinatura do responsável pela loja (B39), espelho de `signatures`. Uma
+/// por ordem. O PNG fica no aparelho e sobe para o Storage depois da linha,
+/// como as fotos (B23).
+@DataClassName('SignatureEntry')
+class Signatures extends Table {
+  TextColumn get id => text()();
+  TextColumn get orderId => text().unique().references(
+    MaintenanceOrders,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  TextColumn get signerName => text()();
+
+  /// Caminho no Storage: `signatures/<orderId>.png`, exigido pela RLS.
+  TextColumn get storagePath => text()();
+
+  /// PNG no aparelho, usado também pelo comprovante (B41).
+  TextColumn get localPath => text().nullable()();
+  DateTimeColumn get signedAt => dateTime()();
+  TextColumn get createdBy => text().nullable()();
+  TextColumn get uploadStatus => textEnum<PhotoUploadStatus>()
+      .clientDefault(() => PhotoUploadStatus.pending.name)();
+  IntColumn get uploadAttempts => integer().withDefault(const Constant(0))();
+  TextColumn get uploadError => text().nullable()();
+  DateTimeColumn get lastUploadAt => dateTime().nullable()();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DataClassName('OutboxEntry')
 class Outbox extends Table {
   IntColumn get id => integer().autoIncrement()();

@@ -73,6 +73,7 @@ enum OutboxEntity {
   photo,
   storeAssignment,
   checklistItem,
+  signature,
 }
 
 /// Estado do item na fila.

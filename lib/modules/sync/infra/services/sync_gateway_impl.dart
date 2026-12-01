@@ -1,6 +1,7 @@
 import '../../../../app/database/app_database.dart';
 import '../../../../app/database/daos/outbox_dao.dart';
 import '../../../../app/database/daos/photos_dao.dart';
+import '../../../../app/database/daos/signatures_dao.dart';
 import '../../../../app/database/daos/sync_conflicts_dao.dart';
 import '../../../../app/sync/sync_service.dart';
 import '../../../../shared/domain/combine_latest.dart';
@@ -16,6 +17,7 @@ class SyncGatewayImpl implements SyncGateway {
     this._service,
     this._conflicts,
     this._photos, {
+    this._signatures,
     this._clock = DateTime.now,
   });
 
@@ -23,23 +25,28 @@ class SyncGatewayImpl implements SyncGateway {
   final SyncService _service;
   final SyncConflictsDao _conflicts;
   final PhotosDao _photos;
+
+  /// PNGs das assinaturas (B39). Nulo: o indicador conta só fila e fotos.
+  final SignaturesDao? _signatures;
   final DateTime Function() _clock;
 
   /// Avisos dispensados há mais tempo que isso são apagados.
   static const dismissedRetention = Duration(days: 30);
 
   @override
-  Stream<int> watchPendingCount() => combineLatest2(
+  Stream<int> watchPendingCount() => combineLatest3(
         _outbox.watchPendingCount(),
         _photos.watchPendingUploadCount(),
-        (int queue, int files) => queue + files,
+        _signatures?.watchPendingUploadCount() ?? Stream.value(0),
+        (int queue, int files, int signatures) => queue + files + signatures,
       );
 
   @override
-  Stream<int> watchFailedCount() => combineLatest2(
+  Stream<int> watchFailedCount() => combineLatest3(
         _outbox.watchFailedCount(),
         _photos.watchFailedUploadCount(),
-        (int queue, int files) => queue + files,
+        _signatures?.watchFailedUploadCount() ?? Stream.value(0),
+        (int queue, int files, int signatures) => queue + files + signatures,
       );
 
   @override
@@ -53,6 +60,7 @@ class SyncGatewayImpl implements SyncGateway {
   Future<void> retryFailed() async {
     await _outbox.resetFailed();
     await _photos.resetFailedUploads();
+    await _signatures?.resetFailedUploads();
   }
 
   @override
@@ -87,6 +95,7 @@ class SyncGatewayImpl implements SyncGateway {
           OutboxEntity.photo => ConflictSubject.photo,
           // Item do checklist (B36): faz parte do registro da ordem.
           OutboxEntity.checklistItem => ConflictSubject.order,
+          OutboxEntity.signature => ConflictSubject.order,
         },
         label: row.label,
         detectedAt: row.detectedAt,

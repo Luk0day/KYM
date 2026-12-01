@@ -7,6 +7,7 @@ import 'daos/maintenance_orders_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'daos/photos_dao.dart';
 import 'daos/pull_dao.dart';
+import 'daos/signatures_dao.dart';
 import 'daos/stores_dao.dart';
 import 'daos/sync_conflicts_dao.dart';
 import 'enums.dart';
@@ -27,6 +28,7 @@ part 'app_database.g.dart';
     SyncConflicts,
     OrphanFiles,
     ChecklistItems,
+    Signatures,
   ],
   daos: [
     StoresDao,
@@ -37,6 +39,7 @@ part 'app_database.g.dart';
     PullDao,
     SyncConflictsDao,
     ChecklistItemsDao,
+    SignaturesDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -60,14 +63,27 @@ class AppDatabase extends _$AppDatabase {
     'photos_orphan_file',
   );
 
+  /// Como [photosOrphanFile], para o PNG da assinatura (B39).
+  static final signaturesOrphanFile = Trigger(
+    'CREATE TRIGGER IF NOT EXISTS signatures_orphan_file AFTER DELETE ON '
+        'signatures '
+        'WHEN OLD.local_path IS NOT NULL '
+        'BEGIN '
+        'INSERT OR IGNORE INTO orphan_files (path, uploaded) '
+        "VALUES (OLD.local_path, OLD.upload_status = 'uploaded'); "
+        'END',
+    'signatures_orphan_file',
+  );
+
   @override
   List<DatabaseSchemaEntity> get allSchemaEntities => [
         ...super.allSchemaEntities,
         photosOrphanFile,
+        signaturesOrphanFile,
       ];
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -114,6 +130,10 @@ class AppDatabase extends _$AppDatabase {
                 maintenanceOrders.notesPendingPush,
               );
             }
+          }
+          if (from < 8) {
+            await m.createTable(signatures);
+            await m.create(signaturesOrphanFile);
           }
         },
         beforeOpen: (details) async {

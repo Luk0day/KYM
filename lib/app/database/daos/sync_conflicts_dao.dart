@@ -81,6 +81,12 @@ class SyncConflictsDao extends DatabaseAccessor<AppDatabase>
         final item = await db.checklistItemsDao.findById(id);
         if (item == null) return null;
         return _labelFor(OutboxEntity.maintenanceOrder, item.orderId);
+      case OutboxEntity.signature:
+        final signature = await (db.select(db.signatures)
+              ..where((s) => s.id.equals(id)))
+            .getSingleOrNull();
+        if (signature == null) return null;
+        return _labelFor(OutboxEntity.maintenanceOrder, signature.orderId);
       case OutboxEntity.photo:
         return null;
     }
