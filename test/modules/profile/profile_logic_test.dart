@@ -27,6 +27,7 @@ import 'package:kym/modules/profile/domain/usecases/prepare_sign_out.dart';
 import 'package:kym/modules/profile/domain/usecases/sync_now.dart';
 import 'package:kym/modules/profile/infra/services/key_value_notification_settings.dart';
 import 'package:kym/modules/profile/presenter/controllers/profile_controller.dart';
+import 'package:kym/modules/sync/domain/entities/unsent_operations.dart';
 import 'package:kym/modules/sync/infra/services/unavailable_sync_gateway.dart';
 
 import '../../app/sync/fake_remote_sync_datasource.dart';
@@ -321,15 +322,18 @@ void main() {
       final gateway = FakeSyncGateway(pending: 2)..pendingAfterSync = 0;
       addTearDown(gateway.close);
 
-      expect(await CountUnsentOperations(gateway)(), 2);
-      expect(await SyncBeforeSignOut(gateway)(), 0);
+      expect(
+        await CountUnsentOperations(gateway)(),
+        const UnsentOperations(own: 2),
+      );
+      expect(await SyncBeforeSignOut(gateway)(), const UnsentOperations());
       await SyncNow(gateway)();
       expect(gateway.fullSyncCalls, 1);
     });
 
     test('modo fake: nada pendente e nada a fazer', () async {
       const gateway = UnavailableSyncGateway();
-      expect(await CountUnsentOperations(gateway)(), 0);
+      expect(await CountUnsentOperations(gateway)(), const UnsentOperations());
       expect(await gateway.watchFailedCount().first, 0);
       expect(await gateway.watchConflicts().first, isEmpty);
       expect((await gateway.watchActivity().first).running, isFalse);
@@ -451,7 +455,33 @@ void main() {
       final outcome = await c.requestSignOut();
 
       expect(outcome, isA<NeedsConfirmation>());
-      expect((outcome as NeedsConfirmation).pending, 3);
+      expect((outcome as NeedsConfirmation).unsent, const UnsentOperations(own: 3));
+      expect(cleaner.calls, 0);
+    });
+
+    test('só pendências de outros: pede confirmação com own == 0', () async {
+      gateway = FakeSyncGateway()..unsent = const UnsentOperations(others: 2);
+      final c = build();
+
+      final outcome = await c.requestSignOut();
+
+      final unsent = (outcome as NeedsConfirmation).unsent!;
+      expect(unsent.own, 0);
+      expect(unsent.others, 2);
+      expect(cleaner.calls, 0);
+    });
+
+    test('sincronizar e sair: sobrando só as de outros, não sai', () async {
+      gateway = FakeSyncGateway(pending: 1)
+        ..unsentAfterSync = const UnsentOperations(others: 1);
+      final c = build();
+
+      final outcome = await c.syncAndSignOut();
+
+      expect(
+        (outcome as NeedsConfirmation).unsent,
+        const UnsentOperations(others: 1),
+      );
       expect(cleaner.calls, 0);
     });
 
@@ -470,7 +500,7 @@ void main() {
 
       final outcome = await c.syncAndSignOut();
 
-      expect((outcome as NeedsConfirmation).pending, 1);
+      expect((outcome as NeedsConfirmation).unsent, const UnsentOperations(own: 1));
       expect(c.isSigningOut, isFalse);
       expect(cleaner.calls, 0);
     });
@@ -481,7 +511,7 @@ void main() {
 
       final outcome = await c.syncAndSignOut();
 
-      expect((outcome as NeedsConfirmation).pending, 2);
+      expect((outcome as NeedsConfirmation).unsent, const UnsentOperations(own: 2));
     });
 
     test('sair mesmo assim descarta as pendências', () async {
@@ -542,12 +572,12 @@ void main() {
 
       final outcome = await c.requestSignOut();
 
-      expect((outcome as NeedsConfirmation).pending, isNull);
+      expect((outcome as NeedsConfirmation).unsent, isNull);
     });
   });
 }
 
 class _BrokenGateway extends UnavailableSyncGateway {
   @override
-  Stream<int> watchPendingCount() => Stream.error(StateError('banco'));
+  Future<UnsentOperations> countUnsent() => Future.error(StateError('banco'));
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:kym/modules/sync/domain/entities/sync_activity.dart';
 import 'package:kym/modules/sync/domain/entities/sync_conflict_notice.dart';
+import 'package:kym/modules/sync/domain/entities/unsent_operations.dart';
 import 'package:kym/modules/sync/domain/services/connectivity_monitor.dart';
 import 'package:kym/modules/sync/domain/services/sync_gateway.dart';
 
@@ -47,9 +48,7 @@ class FakeSyncGateway implements SyncGateway {
   FakeSyncGateway({
     this._pending = 0,
     this._failed = 0,
-    this._activity = const SyncActivity(
-      lastOutcome: SyncOutcome.reachedServer,
-    ),
+    this._activity = const SyncActivity(lastOutcome: SyncOutcome.reachedServer),
   });
 
   int _pending;
@@ -59,8 +58,9 @@ class FakeSyncGateway implements SyncGateway {
   final _failedChanges = StreamController<int>.broadcast(sync: true);
   final _activityChanges = StreamController<SyncActivity>.broadcast(sync: true);
   List<SyncConflictNotice> _conflicts = const [];
-  final _conflictChanges =
-      StreamController<List<SyncConflictNotice>>.broadcast(sync: true);
+  final _conflictChanges = StreamController<List<SyncConflictNotice>>.broadcast(
+    sync: true,
+  );
   int dismissCalls = 0;
 
   /// Lançado por [dismissConflicts], se houver.
@@ -74,6 +74,12 @@ class FakeSyncGateway implements SyncGateway {
 
   /// Pendências que sobram depois de [syncNow]; nulo deixa como está.
   int? pendingAfterSync;
+
+  /// O que [countUnsent] devolve; nulo usa as pendências como próprias.
+  UnsentOperations? unsent;
+
+  /// O que [countUnsent] devolve depois de [syncNow]; nulo deixa como está.
+  UnsentOperations? unsentAfterSync;
   int retryCalls = 0;
 
   /// Lançado por [syncNow], se houver.
@@ -91,6 +97,10 @@ class FakeSyncGateway implements SyncGateway {
       _withCurrent(() => _pending, _pendingChanges.stream);
 
   @override
+  Future<UnsentOperations> countUnsent() async =>
+      unsent ?? UnsentOperations(own: _pending);
+
+  @override
   Stream<int> watchFailedCount() =>
       _withCurrent(() => _failed, _failedChanges.stream);
 
@@ -104,6 +114,7 @@ class FakeSyncGateway implements SyncGateway {
     syncCalls++;
     await syncGate?.future;
     if (pendingAfterSync case final left?) pending = left;
+    if (unsentAfterSync case final left?) unsent = left;
     final error = syncError;
     if (error != null) throw error;
   }

@@ -66,7 +66,7 @@ class _ProfilePageState extends State<ProfilePage> {
     var outcome = await _controller.requestSignOut();
     while (outcome is NeedsConfirmation) {
       if (!mounted) return;
-      final choice = await showSignOutDialog(context, pending: outcome.pending);
+      final choice = await showSignOutDialog(context, unsent: outcome.unsent);
       switch (choice) {
         case null || SignOutChoice.cancel:
           return;
@@ -74,10 +74,15 @@ class _ProfilePageState extends State<ProfilePage> {
           outcome = await _controller.signOutAnyway();
         case SignOutChoice.syncAndSignOut:
           outcome = await _controller.syncAndSignOut();
-          if (outcome is NeedsConfirmation && mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(stillPendingMessage(outcome.pending))),
-            );
+          // Sobraram só as de outros usuários: avisar do que falta não ajuda;
+          // o laço reabre o diálogo, agora sem o botão de sincronizar.
+          if (outcome case NeedsConfirmation(:final unsent)
+              when unsent == null || unsent.own > 0) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(stillPendingMessage(unsent))),
+              );
+            }
             return;
           }
       }

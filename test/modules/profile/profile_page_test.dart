@@ -19,6 +19,7 @@ import 'package:kym/modules/profile/infra/services/key_value_notification_settin
 import 'package:kym/modules/profile/presenter/controllers/profile_controller.dart';
 import 'package:kym/modules/profile/presenter/pages/profile_page.dart';
 import 'package:kym/modules/profile/presenter/widgets/sign_out_dialog.dart';
+import 'package:kym/modules/sync/domain/entities/unsent_operations.dart';
 import 'package:kym/modules/sync/domain/usecases/retry_sync.dart';
 import 'package:kym/modules/sync/domain/usecases/sync_on_reconnect.dart';
 import 'package:kym/modules/sync/domain/usecases/watch_sync_status.dart';
@@ -235,7 +236,10 @@ void main() {
       await tapSignOut(tester);
 
       expect(find.text('Sair com pendências?'), findsOneWidget);
-      expect(find.text(pendingWarning(3)), findsOneWidget);
+      expect(
+        find.text(pendingWarning(const UnsentOperations(own: 3))),
+        findsOneWidget,
+      );
       expect(signedOut, 0);
     });
 
@@ -286,15 +290,73 @@ void main() {
       await tester.runAsync(pumpEventQueue);
       await tester.pumpAndSettle();
 
-      expect(find.text(stillPendingMessage(1)), findsOneWidget);
+      expect(
+        find.text(stillPendingMessage(const UnsentOperations(own: 1))),
+        findsOneWidget,
+      );
       expect(signedOut, 0);
     });
+
+    testWidgets('com pendências de outro usuário, mostra o parágrafo dele', (
+      tester,
+    ) async {
+      gateway = FakeSyncGateway()
+        ..unsent = const UnsentOperations(own: 2, others: 3);
+      await pump(tester);
+
+      await tapSignOut(tester);
+
+      expect(
+        find.text(pendingWarning(const UnsentOperations(own: 2))),
+        findsOneWidget,
+      );
+      expect(find.text(othersWarning(3)), findsOneWidget);
+      expect(find.text('Sincronizar e sair'), findsOneWidget);
+    });
+
+    testWidgets('só de outro usuário: sem o botão de sincronizar', (
+      tester,
+    ) async {
+      gateway = FakeSyncGateway()..unsent = const UnsentOperations(others: 1);
+      await pump(tester);
+
+      await tapSignOut(tester);
+
+      expect(find.text(othersWarning(1)), findsOneWidget);
+      expect(find.textContaining('que ainda não foi'), findsNothing);
+      expect(find.text('Sincronizar e sair'), findsNothing);
+      expect(find.text('Sair mesmo assim'), findsOneWidget);
+    });
+
+    testWidgets(
+      'sincronizar e sair: sobrando só as de outro, reabre sem o botão',
+      (tester) async {
+        gateway = FakeSyncGateway(pending: 1)
+          ..unsentAfterSync = const UnsentOperations(others: 2);
+        await pump(tester);
+        await tapSignOut(tester);
+
+        await tester.tap(find.text('Sincronizar e sair'));
+        await tester.runAsync(pumpEventQueue);
+        await tester.pumpAndSettle();
+
+        expect(find.text(othersWarning(2)), findsOneWidget);
+        expect(find.text('Sincronizar e sair'), findsNothing);
+        expect(signedOut, 0);
+      },
+    );
   });
 
   test('textos do aviso', () {
-    expect(pendingWarning(1), startsWith('Há 1 operação que ainda não foi'));
+    expect(
+      pendingWarning(const UnsentOperations(own: 1)),
+      startsWith('Há 1 operação que ainda não foi'),
+    );
     expect(pendingWarning(null), startsWith('Há operações que ainda não'));
-    expect(stillPendingMessage(2), contains('2 operações'));
+    expect(
+      stillPendingMessage(const UnsentOperations(own: 2)),
+      contains('2 operações'),
+    );
     expect(stillPendingMessage(null), startsWith('Ainda há operações'));
   });
 

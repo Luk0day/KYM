@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../../auth/domain/entities/authenticated_user.dart';
 import '../../../auth/domain/entities/user_role.dart';
 import '../../../auth/presenter/controllers/session_controller.dart';
+import '../../../sync/domain/entities/unsent_operations.dart';
 import '../../domain/services/app_version_provider.dart';
 import '../../domain/usecases/notification_preference.dart';
 import '../../domain/usecases/prepare_sign_out.dart';
@@ -27,10 +28,10 @@ class SignOutBusy extends SignOutOutcome {
 
 /// Há operações não enviadas: a tela pergunta antes de sair.
 class NeedsConfirmation extends SignOutOutcome {
-  const NeedsConfirmation(this.pending);
+  const NeedsConfirmation(this.unsent);
 
   /// Nulo se não deu para contar.
-  final int? pending;
+  final UnsentOperations? unsent;
 }
 
 /// Tela de perfil (B16): dados do usuário, notificações, sincronizar agora e
@@ -157,25 +158,25 @@ class ProfileController extends ChangeNotifier {
   /// confirmação.
   Future<SignOutOutcome> requestSignOut() async {
     if (_syncing) return const SignOutBusy();
-    final pending = await _safeCount();
-    if (pending == null || pending > 0) return NeedsConfirmation(pending);
+    final unsent = await _safeCount();
+    if (unsent == null || !unsent.isEmpty) return NeedsConfirmation(unsent);
     await _signOut();
     return const SignedOut();
   }
 
-  /// "Sincronizar e sair": só sai se a fila zerar. Senão, devolve quantas
-  /// operações ficaram.
+  /// "Sincronizar e sair": só sai se a fila zerar. Senão, devolve o que
+  /// ficou.
   Future<SignOutOutcome> syncAndSignOut() async {
     if (_syncing) return const SignOutBusy();
     _setSigningOut(true);
-    int? remaining;
+    UnsentOperations? remaining;
     try {
       remaining = await _syncBeforeSignOut();
     } catch (error) {
       developer.log('sincronizar e sair', name: 'kym.profile', error: error);
       remaining = await _safeCount();
     }
-    if (remaining == null || remaining > 0) {
+    if (remaining == null || !remaining.isEmpty) {
       _setSigningOut(false);
       return NeedsConfirmation(remaining);
     }
@@ -190,7 +191,7 @@ class ProfileController extends ChangeNotifier {
     return const SignedOut();
   }
 
-  Future<int?> _safeCount() async {
+  Future<UnsentOperations?> _safeCount() async {
     try {
       return await _countUnsent();
     } catch (error) {

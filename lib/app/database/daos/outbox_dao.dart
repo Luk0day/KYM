@@ -209,6 +209,25 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         outbox.status.isIn(_unsent.map((s) => s.name)),
       );
 
+  /// Os mesmos itens de [watchPendingCount], divididos por dono (B16): `own`
+  /// são os de [userId] e os sem dono (o `SyncService` os envia com quem
+  /// estiver logado); `others` são os de outro usuário. Sem [userId], tudo
+  /// é `own`.
+  Future<({int own, int others})> countUnsentByOwner(String? userId) async {
+    final count = outbox.id.count();
+    final isOthers = userId == null
+        ? const Constant<bool>(false)
+        : outbox.userId.isNotNull() & outbox.userId.equals(userId).not();
+    Future<int> countWhere(Expression<bool> filter) => (selectOnly(outbox)
+          ..addColumns([count])
+          ..where(outbox.status.isIn(_unsent.map((s) => s.name)) & filter))
+        .map((row) => row.read(count) ?? 0)
+        .getSingle();
+    final others = await countWhere(isOthers);
+    final all = await countWhere(const Constant<bool>(true));
+    return (own: all - others, others: others);
+  }
+
   /// Quantos itens falharam (inclui os que ainda vão ser tentados de novo).
   Stream<int> watchFailedCount() =>
       _watchCount(outbox.status.equalsValue(OutboxStatus.failed));

@@ -1,11 +1,17 @@
 import '../entities/sync_activity.dart';
 import '../entities/sync_conflict_notice.dart';
+import '../entities/unsent_operations.dart';
 
 /// A sincronização do app vista pelo indicador: fila local e serviço.
 abstract interface class SyncGateway {
   /// Operações que ainda não chegaram ao servidor (pendentes, em envio ou
   /// recusadas).
   Stream<int> watchPendingCount();
+
+  /// Quantas operações ainda não chegaram ao servidor, separando as do
+  /// usuário logado das de outros usuários do aparelho (que ele não pode
+  /// enviar). Usado ao sair (B16); o indicador usa [watchPendingCount].
+  Future<UnsentOperations> countUnsent();
 
   /// Operações recusadas pelo servidor.
   Stream<int> watchFailedCount();

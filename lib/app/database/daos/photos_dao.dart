@@ -163,6 +163,31 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
             _rowOnServer(p),
       );
 
+  /// Os mesmos arquivos de [watchPendingUploadCount], divididos por dono
+  /// (B16): `own` são os de [userId] e os sem dono; `others`, os de outro
+  /// usuário, que só ele pode enviar. Sem [userId], tudo é `own`.
+  Future<({int own, int others})> countPendingUploadsByOwner(
+    String? userId,
+  ) async {
+    final count = photos.id.count();
+    final isOthers = userId == null
+        ? const Constant<bool>(false)
+        : photos.createdBy.isNotNull() & photos.createdBy.equals(userId).not();
+    Future<int> countWhere(Expression<bool> filter) => (selectOnly(photos)
+          ..addColumns([count])
+          ..where(
+            photos.localPath.isNotNull() &
+                photos.uploadStatus.isIn(_notUploaded.map((s) => s.name)) &
+                _rowOnServer(photos) &
+                filter,
+          ))
+        .map((row) => row.read(count) ?? 0)
+        .getSingle();
+    final others = await countWhere(isOthers);
+    final all = await countWhere(const Constant<bool>(true));
+    return (own: all - others, others: others);
+  }
+
   /// Arquivos cujo envio falhou.
   Stream<int> watchFailedUploadCount() => _watchCount(
         (p) =>

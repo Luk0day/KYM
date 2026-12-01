@@ -6,6 +6,7 @@ import '../../../../app/sync/sync_service.dart';
 import '../../../../shared/domain/combine_latest.dart';
 import '../../domain/entities/sync_activity.dart';
 import '../../domain/entities/sync_conflict_notice.dart';
+import '../../domain/entities/unsent_operations.dart';
 import '../../domain/services/sync_gateway.dart';
 
 /// Liga o indicador à outbox (B19), aos arquivos das fotos (B23), ao
@@ -34,6 +35,17 @@ class SyncGatewayImpl implements SyncGateway {
         _photos.watchPendingUploadCount(),
         (int queue, int files) => queue + files,
       );
+
+  @override
+  Future<UnsentOperations> countUnsent() async {
+    final userId = await _service.currentUserId();
+    final queue = await _outbox.countUnsentByOwner(userId);
+    final files = await _photos.countPendingUploadsByOwner(userId);
+    return UnsentOperations(
+      own: queue.own + files.own,
+      others: queue.others + files.others,
+    );
+  }
 
   @override
   Stream<int> watchFailedCount() => combineLatest2(
