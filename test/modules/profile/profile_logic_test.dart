@@ -78,6 +78,18 @@ class _Settings implements NotificationSettings {
   }
 }
 
+/// Gravações que só terminam quando o teste manda.
+class _GatedSettings extends _Settings {
+  final List<Completer<void>> pending = [];
+
+  @override
+  Future<void> setEnabled(bool enabled) {
+    final completer = Completer<void>();
+    pending.add(completer);
+    return completer.future;
+  }
+}
+
 class _Version implements AppVersionProvider {
   _Version([this.error]);
 
@@ -311,6 +323,44 @@ void main() {
       expect(await GetNotificationsEnabled(settings)(), isFalse);
     });
 
+    test('a preferência é por usuário', () async {
+      final store = InMemoryKeyValueStore();
+      String? current = 'u1';
+      final settings = KeyValueNotificationSettings(
+        store,
+        userId: () => current,
+      );
+
+      await settings.setEnabled(false);
+      current = 'u2';
+      expect(await settings.isEnabled(), isTrue);
+      await settings.setEnabled(true);
+      current = 'u1';
+      expect(await settings.isEnabled(), isFalse);
+
+      expect(
+        await store.read('${StorageKeys.notificationsEnabled}.u1'),
+        'false',
+      );
+      expect(
+        await store.read('${StorageKeys.notificationsEnabled}.u2'),
+        'true',
+      );
+    });
+
+    test('sem usuário usa a chave base', () async {
+      final store = InMemoryKeyValueStore();
+      final settings = KeyValueNotificationSettings(
+        store,
+        userId: () => null,
+      );
+
+      await settings.setEnabled(false);
+
+      expect(await store.read(StorageKeys.notificationsEnabled), 'false');
+      expect(await settings.isEnabled(), isFalse);
+    });
+
     test('erro ao ler conta como ligada', () async {
       final settings = _Settings()..readError = StateError('x');
       expect(await GetNotificationsEnabled(settings)(), isTrue);
@@ -428,6 +478,46 @@ void main() {
       await c.setNotificationsEnabled(true);
       expect(c.notificationsEnabled, isFalse);
       expect(c.notificationsFailed, isTrue);
+    });
+
+    test('falha de uma gravação antiga não reverte a mais nova', () async {
+      final gated = _GatedSettings();
+      settings = gated;
+      final c = build();
+      await c.load();
+
+      final first = c.setNotificationsEnabled(false);
+      final second = c.setNotificationsEnabled(true);
+      gated.pending[1].complete();
+      await second;
+      gated.pending[0].completeError(StateError('disco'));
+      await first;
+
+      expect(c.notificationsEnabled, isTrue);
+      expect(c.notificationsFailed, isFalse);
+    });
+
+    test('falha da gravação mais nova reverte e avisa', () async {
+      final gated = _GatedSettings();
+      settings = gated;
+      final c = build();
+      await c.load();
+
+      final first = c.setNotificationsEnabled(false);
+      final second = c.setNotificationsEnabled(true);
+      gated.pending[0].complete();
+      await first;
+      gated.pending[1].completeError(StateError('disco'));
+      await second;
+
+      expect(c.notificationsEnabled, isFalse);
+      expect(c.notificationsFailed, isTrue);
+    });
+
+    test('iniciais com emoji e acento', () {
+      expect(build(displayName: '😀 Maria').initials, '😀M');
+      expect(build(displayName: 'Álvaro Éder').initials, 'ÁÉ');
+      expect(build(displayName: '👩🏽‍🔧').initials, '👩🏽‍🔧');
     });
 
     test('sincronizar agora pede a reconciliação completa', () async {

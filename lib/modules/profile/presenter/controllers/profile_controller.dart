@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../../../auth/domain/entities/authenticated_user.dart';
 import '../../../auth/domain/entities/user_role.dart';
@@ -58,6 +59,7 @@ class ProfileController extends ChangeNotifier {
   bool _notificationsEnabled = true;
   bool _notificationsLoaded = false;
   bool _notificationsFailed = false;
+  int _notificationsVersion = 0;
   String? _appVersion;
   bool _syncing = false;
   bool _signingOut = false;
@@ -101,8 +103,10 @@ class ProfileController extends ChangeNotifier {
         .where((w) => w.isNotEmpty)
         .toList();
     if (words.isEmpty) return '?';
-    final first = words.first[0];
-    final last = words.length > 1 ? words.last[0] : '';
+    // Por grafema: um emoji ou uma letra com acento decomposto não pode ser
+    // cortado no meio.
+    final first = words.first.characters.first;
+    final last = words.length > 1 ? words.last.characters.first : '';
     return (first + last).toUpperCase();
   }
 
@@ -121,9 +125,11 @@ class ProfileController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Muda o switch na hora; se não salvar, volta e avisa.
+  /// Muda o switch na hora; se não salvar, volta e avisa. Só a gravação mais
+  /// recente pode reverter: a falha de uma antiga não desfaz a escolha nova.
   Future<void> setNotificationsEnabled(bool enabled) async {
     final previous = _notificationsEnabled;
+    final version = ++_notificationsVersion;
     _notificationsEnabled = enabled;
     _notificationsFailed = false;
     notifyListeners();
@@ -131,7 +137,7 @@ class ProfileController extends ChangeNotifier {
       await _setNotifications(enabled);
     } catch (error) {
       developer.log('preferência de lembretes', name: 'kym.profile', error: error);
-      if (_disposed) return;
+      if (_disposed || version != _notificationsVersion) return;
       _notificationsEnabled = previous;
       _notificationsFailed = true;
       notifyListeners();
