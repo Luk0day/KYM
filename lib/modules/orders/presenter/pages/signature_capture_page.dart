@@ -56,6 +56,11 @@ String signatureFailureMessage(SignatureFailure failure) => switch (failure) {
 String signatureSentMessage(String signer) =>
     'Assinatura de $signer já enviada. Ela não pode ser trocada.';
 
+/// O desenho não chegou ao servidor (B39): só ele é coletado de novo.
+String signatureRedrawMessage(String signer) =>
+    'O desenho da assinatura de $signer não chegou ao servidor. Peça para '
+    '$signer assinar de novo no quadro.';
+
 String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
 String _clock(DateTime at) {
@@ -217,6 +222,10 @@ class _SignatureCapturePageState extends State<SignatureCapturePage> {
               message: signatureFailureMessage(SignatureFailure.notAllowed),
             )
           else ...[
+            if (_controller.needsRedraw && signature != null) ...[
+              KymBanner(message: signatureRedrawMessage(signature.signerName)),
+              const SizedBox(height: 16),
+            ],
             _SignerField(controller: _controller),
             const SizedBox(height: 24),
             _PadSection(controller: _controller, onWidth: _onPadWidth),
@@ -412,7 +421,8 @@ class _SignerField extends StatelessWidget {
         hideLabel: true,
         hintText: signerNameHint,
         controller: controller.name,
-        enabled: !controller.saving,
+        // Ao refazer só o desenho, o nome é o que já está no servidor.
+        enabled: !controller.saving && !controller.needsRedraw,
         textCapitalization: TextCapitalization.words,
         textInputAction: TextInputAction.done,
         autofillHints: const [AutofillHints.name],

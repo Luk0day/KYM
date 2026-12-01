@@ -76,7 +76,12 @@ class SignatureCaptureController extends ChangeNotifier {
   OrderSignature? get signature => _signature;
 
   /// A assinatura já chegou ao servidor: a tela só mostra quem assinou.
-  bool get alreadySent => _signature?.sent ?? false;
+  bool get alreadySent =>
+      (_signature?.sent ?? false) && !(_signature?.needsRedraw ?? false);
+
+  /// A linha subiu, mas o desenho não (PNG perdido ou recusado): a tela pede
+  /// só um novo desenho, com o nome travado no que já está no servidor.
+  bool get needsRedraw => _signature?.needsRedraw ?? false;
 
   /// Por que quem está logado não pode coletar a assinatura (gestor, ordem
   /// de outro técnico ou encerrada, sem sessão). Nulo se pode. A tela mostra

@@ -106,6 +106,47 @@ class SignatureRepositoryImpl implements SignatureRepository {
     }
   }
 
+  /// Mesmo cuidado de [save] com o arquivo: o novo só vale depois da
+  /// transação, e o antigo sai depois do commit.
+  @override
+  Future<void> redraw(String orderId, {required Uint8List png}) async {
+    final path = await _images.save(orderId, png);
+    final String? previousPath;
+    try {
+      previousPath = await _db.transaction(() async {
+        final current = await _db.signaturesDao.findByOrder(orderId);
+        if (current == null || !_lostDrawing(current)) {
+          throw const SignatureException(SignatureFailure.alreadySent);
+        }
+        await (_db.update(
+          _db.signatures,
+        )..where((s) => s.id.equals(current.id))).write(
+          local.SignaturesCompanion(
+            localPath: Value(path),
+            uploadStatus: const Value(local.PhotoUploadStatus.pending),
+            uploadAttempts: const Value(0),
+            uploadError: const Value(null),
+            lastUploadAt: const Value(null),
+          ),
+        );
+        return current.localPath;
+      });
+    } catch (_) {
+      await _deleteFile(path);
+      rethrow;
+    }
+    if (previousPath != null && previousPath != path) {
+      await _deleteFile(previousPath);
+    }
+  }
+
+  /// A linha está no servidor, mas o PNG terminou sem subir: o arquivo sumiu
+  /// do aparelho ou o Storage o recusou de vez.
+  static bool _lostDrawing(local.SignatureEntry row) =>
+      row.syncedAt != null &&
+      (row.uploadStatus == local.PhotoUploadStatus.missing ||
+          row.uploadStatus == local.PhotoUploadStatus.rejected);
+
   @override
   Future<void> discard(String orderId) async {
     final id = signatureIdFor(orderId);
@@ -158,5 +199,6 @@ class SignatureRepositoryImpl implements SignatureRepository {
           signerName: row.signerName,
           signedAt: row.signedAt,
           sent: row.syncedAt != null,
+          needsRedraw: _lostDrawing(row),
         );
 }

@@ -202,4 +202,47 @@ void main() {
       );
     });
   });
+  group('PNGs das assinaturas por dono', () {
+    Future<void> signature(
+      String orderId, {
+      String? createdBy,
+      PhotoUploadStatus status = PhotoUploadStatus.pending,
+    }) async {
+      await db.maintenanceOrdersDao.upsert(
+        MaintenanceOrdersCompanion.insert(
+          id: orderId,
+          equipmentId: 'e1',
+          storeId: 's1',
+          type: OrderType.preventiva,
+        ),
+      );
+      await db.signaturesDao.upsert(
+        SignaturesCompanion.insert(
+          id: 'sig-$orderId',
+          orderId: orderId,
+          signerName: 'Carlos',
+          storagePath: 'signatures/$orderId.png',
+          localPath: Value('signatures/$orderId-1.png'),
+          signedAt: DateTime(2026, 12, 1),
+          createdBy: Value(createdBy),
+          uploadStatus: Value(status),
+          syncedAt: Value(DateTime(2026, 12, 1)),
+        ),
+      );
+    }
+
+    test('dividem como as fotos; sem dono e recusado contam à parte',
+        () async {
+      await signature('oa', createdBy: 'u1');
+      await signature('ob', createdBy: 'u1', status: PhotoUploadStatus.failed);
+      await signature('oc', createdBy: 'u2');
+      await signature('od');
+
+      expect(await db.signaturesDao.countPendingUploadsByOwner('u1'), (
+        own: 3,
+        others: 1,
+        refused: 2,
+      ));
+    });
+  });
 }

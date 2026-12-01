@@ -296,6 +296,39 @@ void main() {
     expect(find.text(confirmSignatureLabel), findsOneWidget);
   });
 
+  testWidgets('desenho que não chegou ao servidor: pede só o desenho', (
+    tester,
+  ) async {
+    final lost = OrderSignature(
+      orderId: 'o1',
+      signerName: 'Ana Souza',
+      signedAt: _now,
+      sent: true,
+      needsRedraw: true,
+    );
+    when(() => repository.watch('o1')).thenAnswer((_) => Stream.value(lost));
+    when(() => repository.find('o1')).thenAnswer((_) async => lost);
+    when(
+      () => repository.redraw(any(), png: any(named: 'png')),
+    ).thenAnswer((_) async {});
+    await pump(tester);
+
+    expect(find.text(signatureRedrawMessage('Ana Souza')), findsOneWidget);
+    expect(find.text(signatureSentMessage('Ana Souza')), findsNothing);
+    // O nome é o que já está no servidor e não se edita.
+    expect(controller.name.text, 'Ana Souza');
+    expect(
+      tester.widget<TextFormField>(find.byType(TextFormField)).enabled,
+      isFalse,
+    );
+
+    await draw(tester);
+    await confirm(tester);
+
+    expect(saved, 1);
+    verify(() => repository.redraw('o1', png: _png)).called(1);
+  });
+
   testWidgets('gestor vê o motivo no lugar do formulário', (tester) async {
     controller = SignatureCaptureController(
       watchRecord,

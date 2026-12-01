@@ -97,6 +97,24 @@ void main() {
       expect(await store.read(path), isNull);
       await store.delete(path);
     });
+
+    test('caminho relativo é resolvido na pasta de documentos', () async {
+      // No iOS a pasta do app muda de lugar numa atualização: o banco guarda
+      // o caminho relativo, e o arquivo é achado na pasta do momento.
+      final relative = IoLocalFileStore(documents: () async => dir);
+      await Directory('${dir.path}${Platform.pathSeparator}signatures')
+          .create();
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}signatures'
+        '${Platform.pathSeparator}o1-1.png',
+      );
+      await file.writeAsBytes([7]);
+
+      expect(await relative.read('signatures/o1-1.png'), [7]);
+
+      await relative.delete('signatures/o1-1.png');
+      expect(await file.exists(), isFalse);
+    });
   });
 
   group('SupabaseRemoteFileStorage', () {

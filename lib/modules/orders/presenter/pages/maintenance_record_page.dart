@@ -33,6 +33,9 @@ const String recordSaveErrorMessage =
     'Não foi possível salvar a última alteração no aparelho. Tente de novo.';
 String signatureCollectedMessage(String signer) =>
     'Assinatura de $signer coletada.';
+String signatureRedrawHint(String signer) =>
+    'O desenho da assinatura de $signer não chegou ao servidor. Toque em '
+    '"$concludeLabel" para coletá-lo de novo.';
 const String signatureUnavailableMessage =
     'Tudo pronto. A coleta de assinatura ainda não está disponível no app.';
 
@@ -281,7 +284,9 @@ class _MaintenanceRecordPageState extends State<MaintenanceRecordPage> {
         ? [
             if (widget.onConclude == null) signatureUnavailableMessage,
             if (widget.onConclude != null && signature != null)
-              signatureCollectedMessage(signature.signerName),
+              signature.needsRedraw
+                  ? signatureRedrawHint(signature.signerName)
+                  : signatureCollectedMessage(signature.signerName),
           ]
         : missing.map(completionRequirementMessage).toList();
 

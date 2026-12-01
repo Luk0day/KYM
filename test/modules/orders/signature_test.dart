@@ -233,6 +233,45 @@ void main() {
       ).called(1);
     });
 
+    test('desenho que não chegou ao servidor: coleta só o desenho', () async {
+      when(() => repository.find('o1')).thenAnswer(
+        (_) async => OrderSignature(
+          orderId: 'o1',
+          signerName: 'Carlos Menezes',
+          signedAt: _now,
+          sent: true,
+          needsRedraw: true,
+        ),
+      );
+      when(
+        () => repository.redraw(any(), png: any(named: 'png')),
+      ).thenAnswer((_) async {});
+
+      // O nome digitado não vale: o do servidor fica.
+      await call(name: 'Outra Pessoa');
+
+      verify(() => repository.redraw('o1', png: _png)).called(1);
+      verifyNever(
+        () => repository.save(
+          any(),
+          signerName: any(named: 'signerName'),
+          png: any(named: 'png'),
+          signedAt: any(named: 'signedAt'),
+          actorId: any(named: 'actorId'),
+        ),
+      );
+      await expectLater(
+        save(
+          _record(),
+          signerName: 'Carlos Menezes',
+          png: Uint8List(0),
+          userId: 'tec-1',
+          role: UserRole.tecnico,
+        ),
+        failsWith(SignatureFailure.invalid),
+      );
+    });
+
     test('falha ao gravar no aparelho vira erro de armazenamento', () {
       when(
         () => repository.save(
@@ -515,6 +554,66 @@ void main() {
       );
     });
 
+    Future<void> sentWithUpload(local.PhotoUploadStatus status) async {
+      await repository.save(
+        'o1',
+        signerName: 'Carlos Menezes',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+      await db.outboxDao.markDoneAndSynced((await queue()).single, _now);
+      await db.signaturesDao.markUploadFinal(id, status, 'x', at: _now);
+    }
+
+    for (final status in [
+      local.PhotoUploadStatus.missing,
+      local.PhotoUploadStatus.rejected,
+    ]) {
+      test(
+        'linha enviada e PNG ${status.name}: pede e aceita só um desenho novo',
+        () async {
+          await sentWithUpload(status);
+          final before = (await db.signaturesDao.findByOrder('o1'))!;
+
+          final signature = (await repository.find('o1'))!;
+          expect(signature.sent, isTrue);
+          expect(signature.needsRedraw, isTrue);
+
+          await repository.redraw('o1', png: Uint8List.fromList([1, 2]));
+
+          final after = (await db.signaturesDao.findByOrder('o1'))!;
+          expect(after.signerName, 'Carlos Menezes');
+          expect(after.signedAt, before.signedAt);
+          expect(after.localPath, isNot(before.localPath));
+          expect(after.uploadStatus, local.PhotoUploadStatus.pending);
+          expect(after.uploadAttempts, 0);
+          expect(images.files[after.localPath], [1, 2]);
+          expect(images.deleted, contains(before.localPath));
+          // A linha do servidor não muda: nada volta à fila.
+          expect(await queue(), isEmpty);
+          expect((await repository.find('o1'))!.needsRedraw, isFalse);
+        },
+      );
+    }
+
+    test('desenho que subiu não é refeito', () async {
+      await sentWithUpload(local.PhotoUploadStatus.uploaded);
+
+      expect((await repository.find('o1'))!.needsRedraw, isFalse);
+      await expectLater(
+        repository.redraw('o1', png: _png),
+        throwsA(
+          isA<SignatureException>().having(
+            (e) => e.failure,
+            'failure',
+            SignatureFailure.alreadySent,
+          ),
+        ),
+      );
+      expect(images.files, hasLength(1));
+    });
+
     test('falha ao gravar o PNG não deixa linha nem fila', () async {
       images.fail = true;
       await expectLater(
@@ -587,20 +686,19 @@ void main() {
       final first = await store.save('o1', _png);
       final second = await store.save('o1', Uint8List.fromList([9]));
 
-      expect(
-        first,
-        contains(
-          '${Platform.pathSeparator}signatures'
-          '${Platform.pathSeparator}o1-',
-        ),
-      );
+      // Relativo à pasta de documentos, que no iOS muda de lugar.
+      expect(first, startsWith('signatures/o1-'));
       expect(second, isNot(first));
-      expect(await File(first).readAsBytes(), _png);
-      expect(await File(second).readAsBytes(), [9]);
+      File inDocs(String relative) => File(
+        '${dir.path}${Platform.pathSeparator}'
+        '${relative.replaceAll('/', Platform.pathSeparator)}',
+      );
+      expect(await inDocs(first).readAsBytes(), _png);
+      expect(await inDocs(second).readAsBytes(), [9]);
 
       await store.delete(first);
       await store.delete(first);
-      expect(await File(first).exists(), isFalse);
+      expect(await inDocs(first).exists(), isFalse);
     },
   );
 

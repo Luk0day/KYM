@@ -21,6 +21,12 @@ abstract class SignatureRepository {
     required String actorId,
   });
 
+  /// Troca só o desenho de uma assinatura cuja linha subiu, mas o PNG não
+  /// (`OrderSignature.needsRedraw`). O nome, a data e a linha do servidor
+  /// ficam; o PNG novo volta à fila de arquivos. Lança `SignatureException`
+  /// com `alreadySent` se o desenho não precisa ser refeito.
+  Future<void> redraw(String orderId, {required Uint8List png});
+
   /// Descarta a assinatura que ainda não subiu (linha, fila e PNG), para o
   /// registro voltar a ser editado. Lança `SignatureException` com
   /// `alreadySent` ou `sending`, como [save]. Sem assinatura, não faz nada.

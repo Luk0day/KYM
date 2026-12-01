@@ -47,6 +47,19 @@ class SaveSignature {
     if (MaintenanceRecordRules.missingForCompletion(record).isNotEmpty) {
       throw const SignatureException(SignatureFailure.notReady);
     }
+    final existing = await _repository.find(order.id);
+    if (existing != null && existing.needsRedraw) {
+      // O desenho não chegou ao servidor: só ele é coletado de novo, com o
+      // nome que já está lá.
+      if (png == null || png.isEmpty) {
+        throw const SignatureException(
+          SignatureFailure.invalid,
+          problems: [SignatureProblem.emptyDrawing],
+        );
+      }
+      await _guardStorage(() => _repository.redraw(order.id, png: png));
+      return;
+    }
     final problems = SignatureRules.validate(
       signerName: signerName,
       hasDrawing: png != null && png.isNotEmpty,
@@ -54,18 +67,24 @@ class SaveSignature {
     if (problems.isNotEmpty) {
       throw SignatureException(SignatureFailure.invalid, problems: problems);
     }
-    final existing = await _repository.find(order.id);
     if (existing != null && existing.sent) {
       throw const SignatureException(SignatureFailure.alreadySent);
     }
-    try {
-      await _repository.save(
+    await _guardStorage(
+      () => _repository.save(
         order.id,
         signerName: signerName.trim(),
         png: png!,
         signedAt: _clock(),
         actorId: userId,
-      );
+      ),
+    );
+  }
+
+  /// Erro que não é de regra vira [SignatureFailure.storage].
+  static Future<void> _guardStorage(Future<void> Function() action) async {
+    try {
+      await action();
     } on SignatureException {
       rethrow;
     } catch (_) {
