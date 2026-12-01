@@ -11,7 +11,18 @@ abstract final class HomeRoutes {
   static const String perfilPath = '/perfil';
   static const String lojaPath = '/lojas/:id';
   static const String equipamentoPath = '/equipamentos/:id';
+  static const String visitaCheckInPath = '/visitas/:id/check-in';
+  static const String visitaCheckOutPath = '/visitas/:id/check-out';
+  static const String registroPath = '/ordens/:id/registro';
   static const String qrCodesLojaPath = '/qr-codes/:id';
+
+  // Cadastro do gestor (B29), por cima da casca.
+  static const String novaLojaPath = '/gestao/lojas/nova';
+  static const String editarLojaPath = '/gestao/lojas/:id/editar';
+  static const String atribuicoesPath = '/gestao/lojas/:id/atribuicoes';
+  static const String novoEquipamentoPath =
+      '/gestao/lojas/:id/equipamentos/novo';
+  static const String editarEquipamentoPath = '/gestao/equipamentos/:id/editar';
 
   static const String painel = '$root$painelPath';
   static const String lojas = '$root$lojasPath';
@@ -25,8 +36,30 @@ abstract final class HomeRoutes {
   /// Detalhe do equipamento por id. A B32 redireciona o QR para esta rota.
   static String equipamento(String id) => '$root/equipamentos/$id';
 
+  /// Registro de manutenção da ordem (B36), por cima da casca.
+  static String registro(String orderId) => '$root/ordens/$orderId/registro';
+
+  static const String novaLoja = '$root$novaLojaPath';
+  static String editarLoja(String id) => '$root/gestao/lojas/$id/editar';
+  static String atribuicoes(String id) => '$root/gestao/lojas/$id/atribuicoes';
+  static String novoEquipamento(String storeId) =>
+      '$root/gestao/lojas/$storeId/equipamentos/novo';
+  static String editarEquipamento(String id) =>
+      '$root/gestao/equipamentos/$id/editar';
+
   /// QR Codes de uma loja (gestor), por cima da casca.
   static String qrCodesLoja(String id) => '$qrCodes/$id';
+
+  /// Visita do técnico na loja [storeId] (B33), só pela leitura do QR: faz o
+  /// check-in.
+  static String visitaCheckIn(String storeId) =>
+      '$root/visitas/$storeId/check-in';
+
+  /// Check-out da visita aberta na loja [storeId] (B33). Nunca faz check-in.
+  static String visitaCheckOut(String storeId) =>
+      '$root/visitas/$storeId/check-out';
+
+  static bool isVisita(String path) => path.startsWith('$root/visitas/');
 
   static String of(AppDestination destination) => switch (destination) {
     AppDestination.painel => painel,

@@ -249,6 +249,28 @@ void main() {
     expect(notice(OutboxEntity.store).subject, ConflictSubject.store);
     expect(notice(OutboxEntity.equipment).subject, ConflictSubject.equipment);
     expect(notice(OutboxEntity.photo).subject, ConflictSubject.photo);
+    expect(notice(OutboxEntity.visit).subject, ConflictSubject.visit);
+    expect(
+      notice(OutboxEntity.storeAssignment).subject,
+      ConflictSubject.store,
+    );
+    expect(notice(OutboxEntity.checklistItem).subject, ConflictSubject.order);
+  });
+
+  test('aviso de atribuição cita a loja pelo id composto', () async {
+    await db.storesDao.upsert(
+      StoresCompanion.insert(id: 's1', name: 'Loja Centro', qrToken: 'q'),
+    );
+    await db.syncConflictsDao.record(
+      entity: OutboxEntity.storeAssignment,
+      entityId: 's1:u2',
+      reason: 'r',
+      at: now,
+      userId: 'u1',
+    );
+
+    final notices = await gateway.watchConflicts().first;
+    expect(notices.single.label, 'Loja Centro');
   });
 
   test('SyncResult.succeeded exige que nada tenha sido recusado', () {

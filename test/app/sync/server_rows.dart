@@ -67,6 +67,22 @@ Map<String, Object?> serverOrder(
       'updated_at': stamp(at),
     };
 
+Map<String, Object?> serverChecklistItem(
+  String id,
+  String orderId, {
+  int at = 0,
+  bool done = false,
+  int position = 0,
+}) =>
+    {
+      'id': id,
+      'order_id': orderId,
+      'description': 'Item $id',
+      'done': done,
+      'position': position,
+      'updated_at': stamp(at),
+    };
+
 Map<String, Object?> serverPhoto(String id, String orderId, {int at = 0}) => {
       'id': id,
       'order_id': orderId,
@@ -77,3 +93,18 @@ Map<String, Object?> serverPhoto(String id, String orderId, {int at = 0}) => {
       'updated_at': stamp(at),
     };
 
+Map<String, Object?> serverVisit(
+  String id,
+  String storeId, {
+  int at = 0,
+  String technicianId = 'u1',
+  String? checkedOutAt,
+}) =>
+    {
+      'id': id,
+      'store_id': storeId,
+      'technician_id': technicianId,
+      'checked_in_at': t0,
+      'checked_out_at': checkedOutAt,
+      'updated_at': stamp(at),
+    };

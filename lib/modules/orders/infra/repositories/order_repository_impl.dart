@@ -108,22 +108,7 @@ class OrderRepositoryImpl implements OrderRepository {
     return (await findById(id))!;
   }
 
-  MaintenanceOrder _toEntity(local.MaintenanceOrder row) => MaintenanceOrder(
-    id: row.id,
-    equipmentId: row.equipmentId,
-    storeId: row.storeId,
-    type: _typeFromLocal(row.type),
-    status: _statusFromLocal(row.status),
-    description: row.description,
-    notes: row.notes,
-    scheduledFor: row.scheduledFor,
-    openedBy: row.openedBy,
-    assignedTo: row.assignedTo,
-    startedAt: row.startedAt,
-    completedAt: row.completedAt,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  );
+  MaintenanceOrder _toEntity(local.MaintenanceOrder row) => orderFromLocal(row);
 }
 
 /// `scheduled_for` é `date` no Postgres. O dia vai como está no aparelho, sem
@@ -160,3 +145,22 @@ local.OrderStatus _statusToLocal(OrderStatus status) => switch (status) {
   OrderStatus.concluida => local.OrderStatus.concluida,
   OrderStatus.cancelada => local.OrderStatus.cancelada,
 };
+
+/// Linha do Drift para a entidade de domínio (também usada pelo registro de
+/// manutenção, B36).
+MaintenanceOrder orderFromLocal(local.MaintenanceOrder row) => MaintenanceOrder(
+  id: row.id,
+  equipmentId: row.equipmentId,
+  storeId: row.storeId,
+  type: _typeFromLocal(row.type),
+  status: _statusFromLocal(row.status),
+  description: row.description,
+  notes: row.notes,
+  scheduledFor: row.scheduledFor,
+  openedBy: row.openedBy,
+  assignedTo: row.assignedTo,
+  startedAt: row.startedAt,
+  completedAt: row.completedAt,
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt,
+);

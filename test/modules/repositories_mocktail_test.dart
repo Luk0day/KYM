@@ -246,6 +246,7 @@ void main() {
         createdAt: DateTime.utc(2026, 11, 14, 10),
         updatedAt: DateTime.utc(2026, 11, 14, 10),
         syncedAt: null,
+        notesPendingPush: false,
       ),
     );
 

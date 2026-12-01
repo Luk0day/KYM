@@ -146,17 +146,24 @@ class IncrementalPuller {
 
     var deleted = 0;
     if (full) {
-      deleted = await _db.pullDao.deleteMissing(
-        table.local(_db),
-        {...seen, ...pending.keep},
-      );
+      // A fila é lida de novo, na mesma transação: o que foi criado durante a
+      // baixada (um check-in, por exemplo) não está em [pending] nem no
+      // servidor, e não pode ser apagado.
+      deleted = await _db.transaction(() async {
+        final latest = await _pending();
+        return _db.pullDao.deleteMissing(
+          table.local(_db),
+          {...seen, ...pending.keep, ...latest.keep},
+        );
+      });
       await _db.pullDao.markFullPull(table.remote, now, userId: userId);
     }
     return PullResult(written: written, skipped: skipped, deleted: deleted);
   }
 
-  /// Registros com operação na outbox ainda não enviada e os que eles
-  /// precisam para continuar existindo.
+  /// Registros com operação na outbox ainda não enviada, os do rascunho do
+  /// registro de manutenção (B36, que só vai à outbox ao sair da tela) e os
+  /// que eles precisam para continuar existindo.
   Future<_Pending> _pending() async {
     final own = <String>{};
     final parents = <String>{};
@@ -168,6 +175,11 @@ class IncrementalPuller {
         // Payload inválido: protege só o próprio registro.
       }
     }
+    for (final item in await _db.checklistItemsDao.listAllPendingPush()) {
+      own.add(item.id);
+      parents.add(item.orderId);
+    }
+    own.addAll(await _db.maintenanceOrdersDao.listNotesDraftIds());
     final ancestors = await _db.pullDao.ancestorsOf({...own, ...parents});
     return _Pending(own: own, keep: {...own, ...parents, ...ancestors});
   }

@@ -499,6 +499,24 @@ void main() {
       expect((await entry(a)).status, OutboxStatus.done);
     });
 
+    test('item descartado com a rodada em andamento não é enviado', () async {
+      await enqueueOrder('o1');
+      await enqueuePhoto('p1', 'o1');
+      // Enquanto a ordem sobe, a foto (já lida da fila) é excluída.
+      remote.onPush = (op) async {
+        if (op.id == 'o1') {
+          await db.outboxDao.discardUnsent(OutboxEntity.photo, 'p1');
+        }
+      };
+
+      final result = await service.sync();
+
+      expect(remote.pushedIds, ['o1']);
+      expect(result.sent, 1);
+      expect(result.failed, 0);
+      expect(await db.outboxDao.listUnsent(), isEmpty);
+    });
+
     test('não roda duas vezes ao mesmo tempo e pega o que chegou no meio',
         () async {
       await enqueueOrder('o1');

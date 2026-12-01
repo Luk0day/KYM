@@ -73,8 +73,20 @@ class SyncConflictsDao extends DatabaseAccessor<AppDatabase>
         return (await db.equipmentsDao.findById(id))?.name;
       case OutboxEntity.store:
         return (await db.storesDao.findById(id))?.name;
+      case OutboxEntity.storeAssignment:
+        // Id composto `loja:usuário` (B29): o aviso cita a loja.
+        return (await db.storesDao.findById(id.split(':').first))?.name;
+      case OutboxEntity.checklistItem:
+        // Item do registro de manutenção (B36): o aviso cita a ordem dele.
+        final item = await db.checklistItemsDao.findById(id);
+        if (item == null) return null;
+        return _labelFor(OutboxEntity.maintenanceOrder, item.orderId);
       case OutboxEntity.photo:
         return null;
+      case OutboxEntity.visit:
+        final visit = await db.visitsDao.findById(id);
+        if (visit == null) return null;
+        return (await db.storesDao.findById(visit.storeId))?.name;
     }
   }
 }

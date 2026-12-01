@@ -99,20 +99,24 @@ extension SyncConflictNoticeMessages on SyncConflictNotice {
       ConflictSubject.store => 'A loja',
       ConflictSubject.equipment => 'O equipamento',
       ConflictSubject.photo => 'A foto',
+      ConflictSubject.visit => 'A visita',
     };
     final changed = switch (subject) {
       ConflictSubject.order ||
       ConflictSubject.store ||
-      ConflictSubject.photo =>
+      ConflictSubject.photo ||
+      ConflictSubject.visit =>
         'alterada',
       ConflictSubject.equipment => 'alterado',
     };
     final name = label;
     final subjectText = name == null
         ? what
-        : subject == ConflictSubject.order
-            ? '$what de $name'
-            : '$what $name';
+        : switch (subject) {
+            ConflictSubject.order => '$what de $name',
+            ConflictSubject.visit => '$what em $name',
+            _ => '$what $name',
+          };
     return '$subjectText foi $changed por outra pessoa. A sua alteração foi '
         'descartada.';
   }

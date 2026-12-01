@@ -16,10 +16,15 @@ import '../modules/orders/domain/repositories/order_repository.dart';
 import '../modules/orders/domain/usecases/duplicate_preventive.dart';
 import '../modules/orders/domain/usecases/schedule_preventive.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
+import '../modules/orders/orders_module.dart';
+import '../modules/photos/domain/services/photo_capture_service.dart';
+import '../modules/photos/photos_module.dart';
 import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
+import '../modules/stores/infra/datasources/store_assignment_remote_datasource.dart';
+import '../modules/stores/infra/datasources/store_code_remote_datasource.dart';
 import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
 import '../modules/sync/domain/services/connectivity_monitor.dart';
@@ -44,7 +49,12 @@ import '../modules/technicians/domain/usecases/list_store_technicians.dart';
 import '../modules/technicians/infra/datasources/fake_technician_datasource.dart';
 import '../modules/technicians/infra/datasources/technician_datasource.dart';
 import '../modules/technicians/infra/repositories/technician_repository_impl.dart';
+import '../modules/visits/domain/repositories/visit_repository.dart';
+import '../modules/visits/domain/services/visit_clock.dart';
+import '../modules/visits/infra/repositories/visit_repository_impl.dart';
+import '../modules/visits/visits_module.dart';
 import 'database/app_database.dart';
+import 'database/daos/checklist_items_dao.dart';
 import 'database/daos/equipments_dao.dart';
 import 'database/drift_local_data_cleaner.dart';
 import 'database/daos/maintenance_orders_dao.dart';
@@ -67,7 +77,11 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
+    this.photoCaptureFactory,
+    this.storeAssignmentDataSourceFactory,
+    this.storeCodeDataSourceFactory,
     TechnicianDataSource Function()? technicianDataSourceFactory,
+    this.visitClock = const VisitClock(),
     this.showGoogleSignIn = true,
     KeyValueStore Function()? preferencesStoreFactory,
     this.appVersionProvider = const PackageInfoVersionProvider(),
@@ -96,8 +110,23 @@ class AppModule extends Module {
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
 
+  /// Troca a câmera das fotos do serviço nos testes; em produção fica nulo.
+  final PhotoCaptureService Function()? photoCaptureFactory;
+
+  /// Leitura online das atribuições de loja (B29). Nula nos testes e no modo
+  /// fake, que usam as contas de teste.
+  final StoreAssignmentRemoteDataSource Function()?
+      storeAssignmentDataSourceFactory;
+
+  /// Conferência do código de loja no servidor (B29). Nula nos testes e no
+  /// modo fake: o código é conferido só no aparelho.
+  final StoreCodeRemoteDataSource? Function()? storeCodeDataSourceFactory;
+
   /// Lista de técnicos por loja (B44), lida online do Supabase.
   final TechnicianDataSource Function() technicianDataSourceFactory;
+
+  /// Hora do check-in e do check-out; os testes fixam.
+  final VisitClock visitClock;
 
   /// Some no iOS enquanto o Google Sign-In nativo não estiver configurado.
   final bool showGoogleSignIn;
@@ -169,6 +198,9 @@ class AppModule extends Module {
       )
       ..addLazySingleton<PhotosDao>((AppDatabase db) => db.photosDao)
       ..addLazySingleton<OutboxDao>((AppDatabase db) => db.outboxDao)
+      ..addLazySingleton<ChecklistItemsDao>(
+        (AppDatabase db) => db.checklistItemsDao,
+      )
       ..addLazySingleton<SyncConflictsDao>(
         (AppDatabase db) => db.syncConflictsDao,
       )
@@ -188,6 +220,10 @@ class AppModule extends Module {
       // Repositórios local-first: as telas leem sempre do Drift.
       ..addLazySingleton<StoreRepository>(StoreRepositoryImpl.new)
       ..addLazySingleton<EquipmentRepository>(EquipmentRepositoryImpl.new)
+      ..addLazySingleton<VisitRepository>(
+        (AppDatabase db) =>
+            VisitRepositoryImpl(db, idGenerator: () => const Uuid().v4()),
+      )
       ..addLazySingleton<OrderRepository>(
         (AppDatabase db) =>
             OrderRepositoryImpl(db, idGenerator: () => const Uuid().v4()),
@@ -221,8 +257,17 @@ class AppModule extends Module {
       ..module(DashboardModule())
       ..module(HomeModule())
       ..module(EquipmentModule())
-      ..module(StoresModule(syncService: sync))
+      ..module(OrdersModule())
+      ..module(
+        StoresModule(
+          syncService: sync,
+          assignmentDataSourceFactory: storeAssignmentDataSourceFactory,
+          codeDataSourceFactory: storeCodeDataSourceFactory,
+        ),
+      )
+      ..module(PhotosModule(captureFactory: photoCaptureFactory))
       ..module(QrCodesModule())
+      ..module(VisitsModule(clock: visitClock))
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
 }

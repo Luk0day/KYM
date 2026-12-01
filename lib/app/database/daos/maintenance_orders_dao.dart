@@ -19,6 +19,16 @@ class MaintenanceOrdersDao extends DatabaseAccessor<AppDatabase>
   Future<void> upsert(Insertable<MaintenanceOrder> order) =>
       into(maintenanceOrders).insertOnConflictUpdate(order);
 
+  /// Ordens com observações no rascunho ainda não enfileiradas (B36). A
+  /// baixada (B20) não as sobrescreve, para não apagar o que o técnico
+  /// digitou.
+  Future<List<String>> listNotesDraftIds() async {
+    final rows = await (select(
+      maintenanceOrders,
+    )..where((o) => o.notesPendingPush.equals(true))).get();
+    return [for (final row in rows) row.id];
+  }
+
   Future<MaintenanceOrder?> findById(String id) => (select(
     maintenanceOrders,
   )..where((o) => o.id.equals(id))).getSingleOrNull();
@@ -58,6 +68,27 @@ class MaintenanceOrdersDao extends DatabaseAccessor<AppDatabase>
             ..where((o) => o.equipmentId.equals(equipmentId))
             ..orderBy([(o) => OrderingTerm.desc(o.createdAt)]))
           .get();
+
+  /// A ordem com o equipamento e a loja (registro de manutenção, B36). Emite
+  /// `null` se a ordem não existe.
+  Stream<AgendaRow?> watchWithPlace(String orderId) {
+    final query = select(maintenanceOrders).join([
+      innerJoin(
+        equipments,
+        equipments.id.equalsExp(maintenanceOrders.equipmentId),
+      ),
+      innerJoin(stores, stores.id.equalsExp(maintenanceOrders.storeId)),
+    ])..where(maintenanceOrders.id.equals(orderId));
+    return query.watchSingleOrNull().map(
+      (row) => row == null
+          ? null
+          : (
+              order: row.readTable(maintenanceOrders),
+              equipment: row.readTable(equipments),
+              store: row.readTable(stores),
+            ),
+    );
+  }
 
   /// Ordens com o equipamento e a loja, para a agenda. Sem as canceladas e,
   /// quando [assignedTo] vier preenchido, só as atribuídas a essa pessoa.

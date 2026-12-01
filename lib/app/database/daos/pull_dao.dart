@@ -113,8 +113,8 @@ class PullDao extends DatabaseAccessor<AppDatabase> with _$PullDaoMixin {
   }
 
   /// Lojas e equipamentos acima destes registros: ordem → equipamento e
-  /// loja; equipamento → loja. Ids que não são de ordem nem de equipamento
-  /// são ignorados.
+  /// loja; equipamento → loja; visita → loja (o check-out na fila não traz a
+  /// loja no payload). Outros ids são ignorados.
   Future<Set<String>> ancestorsOf(Iterable<String> ids) async {
     final db = attachedDatabase;
     final orderIds = ids.toSet().toList();
@@ -132,6 +132,10 @@ class PullDao extends DatabaseAccessor<AppDatabase> with _$PullDaoMixin {
           ..add(row.equipmentId);
         equipmentIds.add(row.equipmentId);
       }
+      final visits = await (db.select(db.visits)
+            ..where((v) => v.id.isIn(chunk)))
+          .get();
+      ancestors.addAll(visits.map((v) => v.storeId));
     }
 
     final equipment = equipmentIds.toList();

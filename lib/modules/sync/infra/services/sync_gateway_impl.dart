@@ -93,8 +93,13 @@ class SyncGatewayImpl implements SyncGateway {
         subject: switch (row.entity) {
           OutboxEntity.maintenanceOrder => ConflictSubject.order,
           OutboxEntity.store => ConflictSubject.store,
+          // Atribuição de técnicos e lojistas (B29): é uma mudança na loja.
+          OutboxEntity.storeAssignment => ConflictSubject.store,
           OutboxEntity.equipment => ConflictSubject.equipment,
           OutboxEntity.photo => ConflictSubject.photo,
+          OutboxEntity.visit => ConflictSubject.visit,
+          // Item do checklist (B36): faz parte do registro da ordem.
+          OutboxEntity.checklistItem => ConflictSubject.order,
         },
         label: row.label,
         detectedAt: row.detectedAt,

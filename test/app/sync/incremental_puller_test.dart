@@ -38,6 +38,7 @@ void main() {
       ..serverUpsert('stores', serverStore('s2', at: 1))
       ..serverUpsert('equipment', serverEquipment('e1', 's1'))
       ..serverUpsert('maintenance_orders', serverOrder('o1', 'e1', 's1'))
+      ..serverUpsert('checklist_items', serverChecklistItem('c1', 'o1'))
       ..serverUpsert('photos', serverPhoto('p1', 'o1'));
   }
 
@@ -47,11 +48,18 @@ void main() {
 
       final result = await puller().pull();
 
-      expect(result.written, 5);
+      expect(result.written, 6);
       expect(result.deleted, 0);
       expect(
         remote.fetches.map((f) => f.$1),
-        ['stores', 'equipment', 'maintenance_orders', 'photos'],
+        [
+          'stores',
+          'visits',
+          'equipment',
+          'maintenance_orders',
+          'checklist_items',
+          'photos',
+        ],
       );
       expect(remote.fetches.every((f) => f.$2 == null), isTrue);
 
@@ -69,6 +77,11 @@ void main() {
       expect(order!.type, OrderType.corretiva);
       expect(order.status, OrderStatus.aberta);
       expect(order.scheduledFor, DateTime(2026, 11, 20));
+
+      final item = await db.checklistItemsDao.findById('c1');
+      expect(item!.description, 'Item c1');
+      expect(item.done, isFalse);
+      expect(item.pendingPush, isFalse);
 
       final photo = await db.photosDao.findById('p1');
       expect(photo!.kind, PhotoKind.chamado);
@@ -210,6 +223,38 @@ void main() {
       expect(result.skipped, greaterThanOrEqualTo(1));
     });
 
+    test('não sobrescreve o rascunho do registro de manutenção', () async {
+      seedServer();
+      await puller().pull();
+      // O técnico marcou o item e escreveu observações; nada foi à outbox.
+      await db.checklistItemsDao.setDone('c1', true);
+      await (db.update(db.maintenanceOrders)..where((o) => o.id.equals('o1')))
+          .write(
+        const MaintenanceOrdersCompanion(
+          notes: Value('trocado o filtro'),
+          notesPendingPush: Value(true),
+        ),
+      );
+      remote
+        ..serverUpsert(
+          'checklist_items',
+          serverChecklistItem('c1', 'o1', at: 60),
+        )
+        ..serverUpsert(
+          'maintenance_orders',
+          serverOrder('o1', 'e1', 's1', at: 60),
+        );
+
+      await puller().pull(full: true);
+
+      final item = (await db.checklistItemsDao.findById('c1'))!;
+      expect(item.done, isTrue);
+      expect(item.pendingPush, isTrue);
+      final order = (await db.maintenanceOrdersDao.findById('o1'))!;
+      expect(order.notes, 'trocado o filtro');
+      expect(order.notesPendingPush, isTrue);
+    });
+
     test('o pai de uma pendência continua sendo atualizado', () async {
       seedServer();
       await puller().pull();
@@ -281,6 +326,121 @@ void main() {
       expect(photo!.kind, PhotoKind.antes);
       expect(photo.localPath, '/fotos/p1.jpg');
       expect(photo.uploadStatus, PhotoUploadStatus.pending);
+    });
+  });
+
+  group('visitas', () {
+    Future<void> checkOutLocally(String id, DateTime at) async {
+      await db.visitsDao.closeVisit(id, at);
+      await db.outboxDao.enqueue(
+        userId: 'u1',
+        operation: OutboxOperation.update,
+        entity: OutboxEntity.visit,
+        entityId: id,
+        payload: {'checked_out_at': at.toUtc().toIso8601String()},
+      );
+    }
+
+    void seedOpenVisit() {
+      remote
+        ..serverUpsert('stores', serverStore('s1'))
+        ..serverUpsert('visits', serverVisit('v1', 's1'));
+    }
+
+    test('a aberta no servidor chega ao aparelho', () async {
+      seedOpenVisit();
+
+      await puller().pull();
+
+      final visit = await db.visitsDao.findOpenOf('u1');
+      expect(visit!.id, 'v1');
+      expect(visit.storeId, 's1');
+      expect(visit.checkedInAt.isAtSameMomentAs(DateTime.parse(t0)), isTrue);
+      expect(visit.syncedAt, now);
+    });
+
+    test('check-out feito em outro aparelho fecha a visita', () async {
+      seedOpenVisit();
+      await puller().pull();
+
+      remote.serverUpsert(
+        'visits',
+        serverVisit('v1', 's1', at: 60, checkedOutAt: stamp(60)),
+      );
+      await puller().pull();
+
+      expect(await db.visitsDao.findOpenOf('u1'), isNull);
+      expect(
+        (await db.visitsDao.findById('v1'))!
+            .checkedOutAt!
+            .isAtSameMomentAs(DateTime.parse(stamp(60))),
+        isTrue,
+      );
+    });
+
+    test('check-out durante a baixada não é desfeito por ela', () async {
+      seedOpenVisit();
+      await puller().pull();
+      // A página já saiu do servidor com a visita aberta.
+      remote.onFetch = (table, _) async {
+        if (table == 'visits') await checkOutLocally('v1', now);
+      };
+
+      await puller().pull(full: true);
+
+      expect((await db.visitsDao.findById('v1'))!.checkedOutAt, now);
+    });
+
+    test('check-in durante a reconciliação não é apagado', () async {
+      remote.serverUpsert('stores', serverStore('s1'));
+      await puller().pull();
+      remote.onFetch = (table, _) async {
+        if (table != 'visits') return;
+        await db.visitsDao.insertVisit(
+          VisitsCompanion.insert(
+            id: 'v-local',
+            storeId: 's1',
+            technicianId: 'u1',
+            checkedInAt: now,
+          ),
+        );
+        await db.outboxDao.enqueue(
+          userId: 'u1',
+          operation: OutboxOperation.insert,
+          entity: OutboxEntity.visit,
+          entityId: 'v-local',
+          payload: {'id': 'v-local', 'store_id': 's1'},
+        );
+      };
+
+      final result = await puller().pull(full: true);
+
+      expect(result.deleted, 0);
+      expect((await db.visitsDao.findOpenOf('u1'))!.id, 'v-local');
+    });
+
+    test('check-out na fila segura a loja da visita', () async {
+      seedOpenVisit();
+      await puller().pull();
+      await checkOutLocally('v1', now);
+      // O técnico perdeu acesso à loja.
+      remote.rows['stores']!.clear();
+      remote.rows['visits']!.clear();
+
+      await puller().pull(full: true);
+
+      expect(await db.storesDao.findById('s1'), isNotNull);
+      expect((await db.visitsDao.findById('v1'))!.checkedOutAt, now);
+    });
+
+    test('a que sumiu do servidor sai do aparelho', () async {
+      seedOpenVisit();
+      await puller().pull();
+      remote.rows['visits']!.clear();
+
+      await puller().pull(full: true);
+
+      expect(await db.visitsDao.findById('v1'), isNull);
     });
   });
 
@@ -439,7 +599,7 @@ void main() {
       seedServer();
       await puller().pull();
 
-      expect(await db.pullDao.clearState(), 4);
+      expect(await db.pullDao.clearState(), 6);
       remote.fetches.clear();
       await puller().pull();
 
