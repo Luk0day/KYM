@@ -76,7 +76,7 @@ Legenda: ✅ implementado · 🚧 parcial · ⬜ não iniciado (situação na br
 | RF06 | Exibir informações, status e histórico de manutenção de cada equipamento | ⬜ |
 | RF07 | Abrir um chamado de manutenção corretiva, com descrição e fotos, a partir do equipamento | ⬜ |
 | RF08 | Ler QR Codes com a câmera e tratar o código lido: loja (check-in e check-out) ou equipamento | ✅ |
-| RF09 | Registrar o check-in e o check-out do técnico na loja, com data e hora, pela leitura do QR Code da loja | 🚧 |
+| RF09 | Registrar o check-in e o check-out do técnico na loja, com data e hora, pela leitura do QR Code da loja | ✅ |
 | RF10 | Consultar a agenda de manutenções preventivas e corretivas, com filtros por status e período | ⬜ |
 | RF11 | Registrar a execução de uma manutenção: checklist, observações e fotos | ⬜ |
 | RF12 | Coletar a assinatura digital do responsável da loja ao concluir o serviço e gerar o comprovante em PDF | ⬜ |
