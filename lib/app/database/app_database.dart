@@ -24,6 +24,7 @@ part 'app_database.g.dart';
     Outbox,
     SyncState,
     SyncConflicts,
+    OrphanFiles,
   ],
   daos: [
     StoresDao,
@@ -42,8 +43,28 @@ class AppDatabase extends _$AppDatabase {
   /// Para testes: recebe o executor, por exemplo `NativeDatabase.memory()`.
   AppDatabase.forTesting(super.executor);
 
+  /// Foto apagada com arquivo no aparelho, inclusive pela cascata da ordem:
+  /// o caminho vai para `orphan_files`, com a marca de se ele já tinha subido,
+  /// e o envio das fotos apaga o arquivo. Com um trigger, nenhum caminho de
+  /// remoção escapa, nem os que o Dart não vê (a cascata é do SQLite).
+  static final photosOrphanFile = Trigger(
+    'CREATE TRIGGER IF NOT EXISTS photos_orphan_file AFTER DELETE ON photos '
+        'WHEN OLD.local_path IS NOT NULL '
+        'BEGIN '
+        'INSERT OR IGNORE INTO orphan_files (path, uploaded) '
+        "VALUES (OLD.local_path, OLD.upload_status = 'uploaded'); "
+        'END',
+    'photos_orphan_file',
+  );
+
   @override
-  int get schemaVersion => 5;
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+        ...super.allSchemaEntities,
+        photosOrphanFile,
+      ];
+
+  @override
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -72,6 +93,11 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(photos, photos.uploadAttempts);
             await m.addColumn(photos, photos.uploadError);
             await m.addColumn(photos, photos.lastUploadAt);
+          }
+          if (from < 6) {
+            // B23: arquivos de fotos apagadas, para liberar o espaço.
+            await m.createTable(orphanFiles);
+            await m.create(photosOrphanFile);
           }
         },
         beforeOpen: (details) async {
