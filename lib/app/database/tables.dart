@@ -188,6 +188,10 @@ class SyncConflicts extends Table {
   TextColumn get entity => textEnum<OutboxEntity>()();
   TextColumn get entityId => text()();
 
+  /// Quem fez a alteração descartada. Só ele vê o aviso: num aparelho
+  /// compartilhado, quem entra depois não vê nem dispensa avisos de outro.
+  TextColumn get userId => text()();
+
   /// Como o registro aparece para o usuário (equipamento e loja da ordem),
   /// guardado na hora do conflito.
   TextColumn get label => text().nullable()();
