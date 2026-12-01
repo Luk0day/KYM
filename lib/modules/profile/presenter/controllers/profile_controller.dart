@@ -163,9 +163,16 @@ class ProfileController extends ChangeNotifier {
   /// Toque em "Sair": sem pendências sai direto; com pendências, pede
   /// confirmação.
   Future<SignOutOutcome> requestSignOut() async {
-    if (_syncing) return const SignOutBusy();
+    if (!canSignOut) return const SignOutBusy();
+    // Marcado antes da contagem: um segundo toque durante ela não abre outro
+    // diálogo nem sai duas vezes.
+    _setSigningOut(true);
     final unsent = await _safeCount();
-    if (unsent == null || !unsent.isEmpty) return NeedsConfirmation(unsent);
+    if (unsent == null || !unsent.isEmpty) {
+      // Libera para o laço da tela chamar syncAndSignOut ou signOutAnyway.
+      _setSigningOut(false);
+      return NeedsConfirmation(unsent);
+    }
     await _signOut();
     return const SignedOut();
   }
@@ -173,7 +180,7 @@ class ProfileController extends ChangeNotifier {
   /// "Sincronizar e sair": só sai se a fila zerar. Senão, devolve o que
   /// ficou.
   Future<SignOutOutcome> syncAndSignOut() async {
-    if (_syncing) return const SignOutBusy();
+    if (!canSignOut) return const SignOutBusy();
     _setSigningOut(true);
     UnsentOperations? remaining;
     try {
@@ -192,7 +199,7 @@ class ProfileController extends ChangeNotifier {
 
   /// "Sair mesmo assim": as operações não enviadas são perdidas.
   Future<SignOutOutcome> signOutAnyway() async {
-    if (_syncing) return const SignOutBusy();
+    if (!canSignOut) return const SignOutBusy();
     await _signOut();
     return const SignedOut();
   }

@@ -416,6 +416,18 @@ class SyncService {
           (earliest, at) =>
               earliest == null || at.isBefore(earliest) ? at : earliest,
         );
+    // Rodada parada pela pausa, com o que já foi feito até aqui.
+    SyncResult pausedResult({PullResult? pulled, String? pullError}) =>
+        SyncResult(
+          sent: sent,
+          failed: failed,
+          skipped: skipped,
+          conflicts: conflicts,
+          interruptedBy: _pausedInterruption,
+          nextRetryAt: nextRetryAt(),
+          pulled: pulled,
+          pullError: pullError,
+        );
     // Itens descartados junto com o registro de que dependiam.
     final discarded = <int>{};
 
@@ -431,16 +443,7 @@ class SyncService {
     }
 
     for (final entry in items) {
-      if (_paused) {
-        return SyncResult(
-          sent: sent,
-          failed: failed,
-          skipped: skipped,
-          conflicts: conflicts,
-          interruptedBy: _pausedInterruption,
-          nextRetryAt: nextRetryAt(),
-        );
-      }
+      if (_paused) return pausedResult();
       if (discarded.contains(entry.id)) continue;
 
       // Item de outro usuário: o RLS exige que o dono esteja logado, então ele
@@ -546,16 +549,7 @@ class SyncService {
 
     await _outbox.purgeDone(olderThan: _clock().subtract(doneRetention));
 
-    if (_paused) {
-      return SyncResult(
-        sent: sent,
-        failed: failed,
-        skipped: skipped,
-        conflicts: conflicts,
-        interruptedBy: _pausedInterruption,
-        nextRetryAt: nextRetryAt(),
-      );
-    }
+    if (_paused) return pausedResult();
 
     final puller = _puller;
     PullResult? pulled;
@@ -591,18 +585,7 @@ class SyncService {
     var uploadFailed = 0;
     SyncNetworkException? uploadInterruptedBy;
     final uploader = _uploader;
-    if (_paused) {
-      return SyncResult(
-        sent: sent,
-        failed: failed,
-        skipped: skipped,
-        conflicts: conflicts,
-        interruptedBy: _pausedInterruption,
-        nextRetryAt: nextRetryAt(),
-        pulled: pulled,
-        pullError: pullError,
-      );
-    }
+    if (_paused) return pausedResult(pulled: pulled, pullError: pullError);
     if (uploader != null) {
       final files = await uploader.run(userId: userId);
       uploaded = files.uploaded;

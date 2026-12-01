@@ -166,6 +166,10 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
   /// Os mesmos arquivos de [watchPendingUploadCount], divididos por dono
   /// (B16): `own` são os de [userId] e os sem dono; `others`, os de outro
   /// usuário, que só ele pode enviar. Sem [userId], tudo é `own`.
+  ///
+  /// Foto sem dono (`createdBy` nulo) conta como `own` porque é do usuário
+  /// atual que a baixada a deixa ao preencher o dono. Até lá o envio dos
+  /// arquivos não a sobe: [listUploadable] exige `createdBy == userId`.
   Future<({int own, int others})> countPendingUploadsByOwner(
     String? userId,
   ) async {
@@ -183,9 +187,12 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
           ))
         .map((row) => row.read(count) ?? 0)
         .getSingle();
-    final others = await countWhere(isOthers);
-    final all = await countWhere(const Constant<bool>(true));
-    return (own: all - others, others: others);
+    // Uma transação só, para as duas contagens verem o mesmo banco.
+    return transaction(() async {
+      final others = await countWhere(isOthers);
+      final all = await countWhere(const Constant<bool>(true));
+      return (own: all - others, others: others);
+    });
   }
 
   /// Arquivos cujo envio falhou.

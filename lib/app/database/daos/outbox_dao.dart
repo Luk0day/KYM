@@ -223,9 +223,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           ..where(outbox.status.isIn(_unsent.map((s) => s.name)) & filter))
         .map((row) => row.read(count) ?? 0)
         .getSingle();
-    final others = await countWhere(isOthers);
-    final all = await countWhere(const Constant<bool>(true));
-    return (own: all - others, others: others);
+    // Uma transação só, para as duas contagens verem o mesmo banco.
+    return transaction(() async {
+      final others = await countWhere(isOthers);
+      final all = await countWhere(const Constant<bool>(true));
+      return (own: all - others, others: others);
+    });
   }
 
   /// Quantos itens falharam (inclui os que ainda vão ser tentados de novo).
