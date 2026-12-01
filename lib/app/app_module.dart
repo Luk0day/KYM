@@ -11,8 +11,10 @@ import '../modules/equipment/infra/repositories/equipment_repository_impl.dart';
 import '../modules/home/home_module.dart';
 import '../modules/home/home_routes.dart';
 import '../modules/orders/domain/repositories/order_repository.dart';
-import '../modules/qr_codes/qr_codes_module.dart';
+import '../modules/orders/domain/usecases/duplicate_preventive.dart';
+import '../modules/orders/domain/usecases/schedule_preventive.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
+import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
@@ -26,6 +28,11 @@ import '../modules/sync/domain/usecases/watch_sync_status.dart';
 import '../modules/sync/external/connectivity_plus_monitor.dart';
 import '../modules/sync/infra/services/sync_gateway_impl.dart';
 import '../modules/sync/presenter/controllers/sync_status_controller.dart';
+import '../modules/technicians/domain/repositories/technician_repository.dart';
+import '../modules/technicians/domain/usecases/list_store_technicians.dart';
+import '../modules/technicians/infra/datasources/fake_technician_datasource.dart';
+import '../modules/technicians/infra/datasources/technician_datasource.dart';
+import '../modules/technicians/infra/repositories/technician_repository_impl.dart';
 import 'database/app_database.dart';
 import 'database/daos/equipments_dao.dart';
 import 'database/daos/maintenance_orders_dao.dart';
@@ -46,9 +53,12 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
+    TechnicianDataSource Function()? technicianDataSourceFactory,
     this.showGoogleSignIn = true,
     ConnectivityMonitor Function()? connectivityMonitorFactory,
   }) : databaseFactory = databaseFactory ?? AppDatabase.new,
+       technicianDataSourceFactory =
+           technicianDataSourceFactory ?? FakeTechnicianDataSource.new,
        // Lambda sem parâmetros: com o tear-off `ConnectivityPlusMonitor.new`,
        // o Modular tentaria injetar o `Connectivity?` opcional e quebraria.
        connectivityMonitorFactory =
@@ -67,6 +77,9 @@ class AppModule extends Module {
 
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Lista de técnicos por loja (B44), lida online do Supabase.
+  final TechnicianDataSource Function() technicianDataSourceFactory;
 
   /// Some no iOS enquanto o Google Sign-In nativo não estiver configurado.
   final bool showGoogleSignIn;
@@ -123,6 +136,14 @@ class AppModule extends Module {
         (AppDatabase db) =>
             OrderRepositoryImpl(db, idGenerator: () => const Uuid().v4()),
       )
+      ..addLazySingleton<TechnicianDataSource>(technicianDataSourceFactory)
+      ..addLazySingleton<TechnicianRepository>(TechnicianRepositoryImpl.new)
+      ..addLazySingleton<ListStoreTechnicians>(ListStoreTechnicians.new)
+      ..addLazySingleton<SchedulePreventive>(
+        (OrderRepository orders, EquipmentRepository equipment) =>
+            SchedulePreventive(orders, equipment, clock: agendaClock.now),
+      )
+      ..addLazySingleton<DuplicatePreventive>(DuplicatePreventive.new)
       ..module(
         AuthModule(
           dataSourceFactory: authDataSourceFactory,
