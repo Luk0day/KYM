@@ -160,6 +160,7 @@ void main() {
         entityId: 's1',
         reason: 'x',
         at: DateTime(2026, 11, 29),
+        userId: 'u1',
       );
     });
 
