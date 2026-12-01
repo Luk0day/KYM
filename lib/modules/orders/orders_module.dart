@@ -1,5 +1,4 @@
 import 'package:flutter_modular/flutter_modular.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../app/database/app_database.dart';
 import 'domain/repositories/maintenance_record_repository.dart';
@@ -13,10 +12,7 @@ class OrdersModule extends Module {
   void register(ModularContext c) {
     c
       ..addLazySingleton<MaintenanceRecordRepository>(
-        (AppDatabase db) => MaintenanceRecordRepositoryImpl(
-          db,
-          idGenerator: () => const Uuid().v4(),
-        ),
+        (AppDatabase db) => MaintenanceRecordRepositoryImpl(db),
       )
       ..addLazySingleton<WatchMaintenanceRecord>(WatchMaintenanceRecord.new)
       // TODO(B37): passar os modelos por categoria de equipamento.

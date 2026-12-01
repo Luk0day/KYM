@@ -109,6 +109,32 @@ void main() {
       );
     });
 
+    test('atualização com condição só vale se a linha ainda a cumpre',
+        () async {
+      respond = (_) async => jsonResponse([], 200);
+
+      // Ordem que o gestor cancelou: o filtro não acha a linha e nada muda.
+      await expectLater(
+        dataSource.push(
+          const RemoteOperation(
+            kind: RemoteOperationKind.update,
+            table: 'maintenance_orders',
+            id: 'o1',
+            data: {'status': 'em_andamento'},
+            onlyIf: {
+              'status': ['aberta', 'agendada'],
+            },
+          ),
+        ),
+        throwsA(
+          isA<SyncServerException>().having((e) => e.code, 'code', 'no_rows'),
+        ),
+      );
+      final query = requests.single.url.queryParameters;
+      expect(query['id'], 'eq.o1');
+      expect(query['status'], 'in.("aberta","agendada")');
+    });
+
     test('atualização sem colunas não chama o servidor', () async {
       await dataSource.push(
         const RemoteOperation(

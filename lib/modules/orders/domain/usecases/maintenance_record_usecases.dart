@@ -32,8 +32,9 @@ class WatchMaintenanceRecord {
 }
 
 /// Abrir a ordem pela primeira vez (B36): ela vai para em andamento com
-/// `started_at` e o checklist nasce do modelo. Só o técnico atribuído inicia;
-/// para os outros, não faz nada.
+/// `started_at` e o checklist nasce do modelo. Só o técnico atribuído inicia,
+/// e só uma ordem aberta ou agendada: a que já está em andamento foi iniciada
+/// (talvez em outro aparelho) e o checklist dela vem do servidor.
 class StartOrder {
   StartOrder(
     this._repository, {
@@ -58,10 +59,7 @@ class StartOrder {
       role: role,
     );
     if (readOnly != null) return false;
-    if (!MaintenanceRecordRules.needsStart(order) &&
-        record.checklist.isNotEmpty) {
-      return false;
-    }
+    if (!MaintenanceRecordRules.needsStart(order)) return false;
     return _repository.start(
       order.id,
       startedAt: order.startedAt ?? _clock(),

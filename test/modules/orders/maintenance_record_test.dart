@@ -210,28 +210,29 @@ void main() {
       ).called(1);
     });
 
-    test(
-      'StartOrder mantém o started_at já gravado ao completar o checklist',
-      () async {
-        final started = DateTime.utc(2026, 11, 27, 9);
-        await StartOrder(repository, clock: () => _now)(
-          _record(
-            order: _order(status: OrderStatus.emAndamento, startedAt: started),
+    test('StartOrder não cria checklist para ordem já em andamento (veio de '
+        'outro aparelho)', () async {
+      final changed = await StartOrder(repository, clock: () => _now)(
+        _record(
+          order: _order(
+            status: OrderStatus.emAndamento,
+            startedAt: DateTime.utc(2026, 11, 27, 9),
           ),
-          userId: 'tec-1',
-          role: UserRole.tecnico,
-        );
+        ),
+        userId: 'tec-1',
+        role: UserRole.tecnico,
+      );
 
-        verify(
-          () => repository.start(
-            'o1',
-            startedAt: started,
-            checklist: any(named: 'checklist'),
-            actorId: 'tec-1',
-          ),
-        ).called(1);
-      },
-    );
+      expect(changed, isFalse);
+      verifyNever(
+        () => repository.start(
+          any(),
+          startedAt: any(named: 'startedAt'),
+          checklist: any(named: 'checklist'),
+          actorId: any(named: 'actorId'),
+        ),
+      );
+    });
 
     test(
       'StartOrder não faz nada para quem só lê ou ordem já pronta',
@@ -302,7 +303,7 @@ void main() {
       db = local.AppDatabase.forTesting(NativeDatabase.memory());
       repository = MaintenanceRecordRepositoryImpl(
         db,
-        idGenerator: () => 'item-${++nextId}',
+        checklistItemId: (_, _) => 'item-${++nextId}',
         clock: () => _now,
       );
       await db.storesDao.upsert(
@@ -385,6 +386,18 @@ void main() {
         expect(payloadOf(entries.first), {
           'status': 'em_andamento',
           'started_at': '2026-11-28T14:02:00.000Z',
+          '_only_if': {
+            'status': ['aberta', 'agendada', 'em_andamento'],
+          },
+        });
+        // A condição vai como filtro, não como coluna.
+        final startOp = const OutboxMapper().toRemote(entries.first);
+        expect(
+          startOp.data.keys,
+          unorderedEquals(['status', 'started_at', 'id']),
+        );
+        expect(startOp.onlyIf, {
+          'status': ['aberta', 'agendada', 'em_andamento'],
         });
         expect(payloadOf(entries[1]), {
           'id': 'item-1',
@@ -411,6 +424,61 @@ void main() {
       expect(changed, isFalse);
       expect(await repository.watchChecklist('o1').first, hasLength(2));
       expect(await queue(), hasLength(3));
+    });
+
+    test(
+      'ordem já em andamento não ganha outro checklist nem novo início',
+      () async {
+        await (db.update(
+          db.maintenanceOrders,
+        )..where((o) => o.id.equals('o1'))).write(
+          const local.MaintenanceOrdersCompanion(
+            status: Value(local.OrderStatus.emAndamento),
+          ),
+        );
+
+        final changed = await repository.start(
+          'o1',
+          startedAt: _now,
+          checklist: const ['Limpar filtro'],
+          actorId: 'tec-1',
+        );
+
+        expect(changed, isFalse);
+        expect(await repository.watchChecklist('o1').first, isEmpty);
+        expect(await queue(), isEmpty);
+      },
+    );
+
+    test('ids do checklist saem da ordem e da posição (iguais em todo '
+        'aparelho)', () {
+      final a = MaintenanceRecordRepositoryImpl.checklistItemIdFor(
+        '6f1c2f9e-7a51-4c1e-9c33-1b8f0d2a4e10',
+        0,
+      );
+      expect(
+        MaintenanceRecordRepositoryImpl.checklistItemIdFor(
+          '6f1c2f9e-7a51-4c1e-9c33-1b8f0d2a4e10',
+          0,
+        ),
+        a,
+      );
+      expect(
+        MaintenanceRecordRepositoryImpl.checklistItemIdFor(
+          '6f1c2f9e-7a51-4c1e-9c33-1b8f0d2a4e10',
+          1,
+        ),
+        isNot(a),
+      );
+      expect(
+        a,
+        matches(
+          RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-'
+            r'[0-9a-f]{12}$',
+          ),
+        ),
+      );
     });
 
     test('iniciar ordem inexistente falha', () async {

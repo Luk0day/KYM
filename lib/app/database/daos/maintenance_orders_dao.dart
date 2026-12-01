@@ -19,6 +19,16 @@ class MaintenanceOrdersDao extends DatabaseAccessor<AppDatabase>
   Future<void> upsert(Insertable<MaintenanceOrder> order) =>
       into(maintenanceOrders).insertOnConflictUpdate(order);
 
+  /// Ordens com observações no rascunho ainda não enfileiradas (B36). A
+  /// baixada (B20) não as sobrescreve, para não apagar o que o técnico
+  /// digitou.
+  Future<List<String>> listNotesDraftIds() async {
+    final rows = await (select(
+      maintenanceOrders,
+    )..where((o) => o.notesPendingPush.equals(true))).get();
+    return [for (final row in rows) row.id];
+  }
+
   Future<MaintenanceOrder?> findById(String id) => (select(
     maintenanceOrders,
   )..where((o) => o.id.equals(id))).getSingleOrNull();

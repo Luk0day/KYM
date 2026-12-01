@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart' show Value;
+import 'package:uuid/uuid.dart';
 
 import '../../../../app/database/app_database.dart' as local;
+import '../../../../app/sync/infra/outbox_mapper.dart';
 import '../../domain/entities/checklist_item.dart';
 import '../../domain/repositories/maintenance_record_repository.dart';
 import 'order_repository_impl.dart';
@@ -8,13 +10,19 @@ import 'order_repository_impl.dart';
 class MaintenanceRecordRepositoryImpl implements MaintenanceRecordRepository {
   MaintenanceRecordRepositoryImpl(
     this._db, {
-    required this._idGenerator,
+    this._checklistItemId = checklistItemIdFor,
     this._clock = DateTime.now,
   });
 
   final local.AppDatabase _db;
-  final String Function() _idGenerator;
+  final String Function(String orderId, int position) _checklistItemId;
   final DateTime Function() _clock;
+
+  /// Id do item do checklist derivado da ordem e da posição (uuid v5). Dois
+  /// aparelhos que iniciam a mesma ordem geram os mesmos ids, e o insert no
+  /// servidor (que ignora duplicados) não repete os itens.
+  static String checklistItemIdFor(String orderId, int position) =>
+      const Uuid().v5(orderId, 'checklist-item:$position');
 
   @override
   Stream<OrderWithPlace?> watchOrder(String orderId) => _db.maintenanceOrdersDao
@@ -51,37 +59,48 @@ class MaintenanceRecordRepositoryImpl implements MaintenanceRecordRepository {
     if (order == null) {
       throw StateError('ordem $orderId não existe no banco local');
     }
-    var changed = false;
-
-    if (order.status == local.OrderStatus.aberta ||
-        order.status == local.OrderStatus.agendada) {
-      await (_db.update(
-        _db.maintenanceOrders,
-      )..where((o) => o.id.equals(orderId))).write(
-        local.MaintenanceOrdersCompanion(
-          status: const Value(local.OrderStatus.emAndamento),
-          startedAt: Value(startedAt),
-          updatedAt: Value(_clock()),
-        ),
-      );
-      await _db.outboxDao.enqueue(
-        operation: local.OutboxOperation.update,
-        entity: local.OutboxEntity.maintenanceOrder,
-        entityId: orderId,
-        userId: actorId,
-        payload: {
-          'status': local.OrderStatus.emAndamento.dbValue,
-          'started_at': startedAt.toUtc().toIso8601String(),
-        },
-      );
-      changed = true;
+    // Só a passagem de aberta ou agendada para em andamento inicia a ordem e
+    // cria o checklist. Uma ordem já em andamento foi iniciada antes, talvez
+    // em outro aparelho: criar outro checklist duplicaria os itens.
+    if (order.status != local.OrderStatus.aberta &&
+        order.status != local.OrderStatus.agendada) {
+      return false;
     }
+    await (_db.update(
+      _db.maintenanceOrders,
+    )..where((o) => o.id.equals(orderId))).write(
+      local.MaintenanceOrdersCompanion(
+        status: const Value(local.OrderStatus.emAndamento),
+        startedAt: Value(startedAt),
+        updatedAt: Value(_clock()),
+      ),
+    );
+    await _db.outboxDao.enqueue(
+      operation: local.OutboxOperation.update,
+      entity: local.OutboxEntity.maintenanceOrder,
+      entityId: orderId,
+      userId: actorId,
+      payload: {
+        'status': local.OrderStatus.emAndamento.dbValue,
+        'started_at': startedAt.toUtc().toIso8601String(),
+        // Offline, o aparelho pode não saber que o gestor cancelou ou
+        // concluiu a ordem: o servidor só aplica se ela ainda não terminou
+        // (em andamento entra para o reenvio não virar falha).
+        OutboxMapper.onlyIfKey: {
+          'status': [
+            local.OrderStatus.aberta.dbValue,
+            local.OrderStatus.agendada.dbValue,
+            local.OrderStatus.emAndamento.dbValue,
+          ],
+        },
+      },
+    );
 
     // O checklist nasce uma vez só; reabrir a ordem não duplica os itens.
     if (checklist.isNotEmpty &&
         await _db.checklistItemsDao.countByOrder(orderId) == 0) {
       for (var i = 0; i < checklist.length; i++) {
-        final id = _idGenerator();
+        final id = _checklistItemId(orderId, i);
         await _db.checklistItemsDao.upsert(
           local.ChecklistItemsCompanion.insert(
             id: id,
@@ -104,9 +123,8 @@ class MaintenanceRecordRepositoryImpl implements MaintenanceRecordRepository {
           },
         );
       }
-      changed = true;
     }
-    return changed;
+    return true;
   });
 
   @override

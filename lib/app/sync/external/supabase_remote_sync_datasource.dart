@@ -101,10 +101,11 @@ class SupabaseRemoteSyncDataSource implements RemoteSyncDataSource {
         if (changes.isEmpty) return;
         // O RLS não dá erro numa atualização bloqueada: só não altera nada.
         // Pedir a linha de volta é o jeito de perceber isso.
-        final rows = await table
-            .update(changes)
-            .match(op.key)
-            .select(op.keyColumns.join(','));
+        var query = table.update(changes).match(op.key);
+        for (final MapEntry(key: column, :value) in op.onlyIf.entries) {
+          query = query.inFilter(column, value);
+        }
+        final rows = await query.select(op.keyColumns.join(','));
         if (rows.isEmpty) {
           throw SyncServerException(
             'nenhuma linha de ${op.table} foi atualizada (registro '

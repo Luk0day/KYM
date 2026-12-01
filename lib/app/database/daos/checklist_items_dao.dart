@@ -55,6 +55,12 @@ class ChecklistItemsDao extends DatabaseAccessor<AppDatabase>
           ))
           .get();
 
+  /// Itens com marcação no rascunho, de todas as ordens. A baixada (B20) não
+  /// os sobrescreve: o rascunho ainda não está na outbox.
+  Future<List<ChecklistItem>> listAllPendingPush() => (select(
+    checklistItems,
+  )..where((c) => c.pendingPush.equals(true))).get();
+
   Future<void> clearPendingPush(String id) =>
       (update(checklistItems)..where((c) => c.id.equals(id))).write(
         const ChecklistItemsCompanion(pendingPush: Value(false)),
