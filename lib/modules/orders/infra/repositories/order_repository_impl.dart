@@ -97,7 +97,7 @@ class OrderRepositoryImpl implements OrderRepository {
           'status': status.dbValue,
           if (order.description != null) 'description': order.description,
           if (order.scheduledFor != null)
-            'scheduled_for': order.scheduledFor!.toUtc().toIso8601String(),
+            'scheduled_for': _dbDate(order.scheduledFor!),
           if (order.openedBy != null) 'opened_by': order.openedBy,
           if (order.assignedTo != null) 'assigned_to': order.assignedTo,
           'created_at': now.toUtc().toIso8601String(),
@@ -109,6 +109,15 @@ class OrderRepositoryImpl implements OrderRepository {
   }
 
   MaintenanceOrder _toEntity(local.MaintenanceOrder row) => orderFromLocal(row);
+}
+
+/// `scheduled_for` é `date` no Postgres. O dia vai como está no aparelho, sem
+/// passar para UTC, senão uma ordem das 21h em diante cai no dia seguinte.
+String _dbDate(DateTime value) {
+  final local = value.toLocal();
+  final month = local.month.toString().padLeft(2, '0');
+  final day = local.day.toString().padLeft(2, '0');
+  return '${local.year.toString().padLeft(4, '0')}-$month-$day';
 }
 
 OrderType _typeFromLocal(local.OrderType type) => switch (type) {

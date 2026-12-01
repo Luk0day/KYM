@@ -14,18 +14,26 @@ import '../auth/domain/entities/user_role_permissions.dart';
 import '../auth/presenter/controllers/session_controller.dart';
 import '../auth/presenter/guards/role_guard.dart';
 import '../auth/presenter/utils/user_role_label.dart';
+import '../equipment/domain/repositories/equipment_repository.dart';
 import '../equipment/presenter/controllers/equipment_detail_controller.dart';
-import '../equipment/presenter/controllers/equipment_list_controller.dart';
 import '../equipment/presenter/controllers/equipment_form_controller.dart';
+import '../equipment/presenter/controllers/equipment_list_controller.dart';
 import '../equipment/presenter/pages/equipment_detail_page.dart';
 import '../equipment/presenter/pages/equipment_form_page.dart';
+import '../equipment/presenter/utils/equipment_messages.dart';
+import '../orders/domain/entities/maintenance_order.dart';
+import '../orders/domain/usecases/duplicate_preventive.dart';
 import '../orders/domain/usecases/maintenance_record_usecases.dart';
+import '../orders/domain/usecases/schedule_preventive.dart';
 import '../orders/presenter/controllers/maintenance_record_controller.dart';
+import '../orders/presenter/controllers/schedule_preventive_controller.dart';
 import '../orders/presenter/pages/maintenance_record_page.dart';
+import '../orders/presenter/widgets/schedule_preventive_sheet.dart';
 import '../qr_codes/presenter/controllers/qr_stores_controller.dart';
 import '../qr_codes/presenter/controllers/store_qr_codes_controller.dart';
 import '../qr_codes/presenter/pages/qr_codes_page.dart';
 import '../qr_codes/presenter/pages/store_qr_codes_page.dart';
+import '../stores/domain/repositories/store_repository.dart';
 import '../stores/presenter/controllers/store_assignments_controller.dart';
 import '../stores/presenter/controllers/store_detail_controller.dart';
 import '../stores/presenter/controllers/store_form_controller.dart';
@@ -37,6 +45,9 @@ import '../stores/presenter/pages/stores_page.dart';
 import '../photos/domain/usecases/order_photo_usecases.dart';
 import '../photos/presenter/controllers/order_photos_controller.dart';
 import '../scanner/domain/usecases/open_app_settings.dart';
+import '../sync/presenter/controllers/sync_status_controller.dart';
+import '../sync/presenter/widgets/sync_status_badge.dart';
+import '../technicians/domain/usecases/list_store_technicians.dart';
 import 'home_routes.dart';
 import 'presenter/pages/shell_page.dart';
 import 'presenter/pages/tab_placeholder_page.dart';
@@ -58,6 +69,40 @@ class HomeModule extends Module {
         currentRole: _currentRole,
         fallbackRoute: _initialRoute,
       ).call;
+
+  static bool get _canSchedule =>
+      _currentRole()?.canScheduleMaintenance ?? false;
+
+  /// Abre a folha de agendamento (B44) e confirma com um aviso ao salvar.
+  static Future<void> _openSchedule(
+    BuildContext context,
+    ScheduleRequest request,
+  ) async {
+    final clock = inject<AgendaClock>();
+    final order = await showSchedulePreventiveSheet(
+      context,
+      createController: () => SchedulePreventiveController(
+        schedule: inject<SchedulePreventive>(),
+        duplicate: inject<DuplicatePreventive>(),
+        listTechnicians: inject<ListStoreTechnicians>(),
+        stores: inject<StoreRepository>(),
+        equipment: inject<EquipmentRepository>(),
+        user: _currentUser(),
+        request: request,
+        clock: clock.now,
+      ),
+    );
+    final when = order?.scheduledFor;
+    if (when == null || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Preventiva agendada para ${formatDate(when)}.')),
+    );
+  }
+
+  /// Indicador global de sincronização (B21), no topo do Painel, das Lojas e
+  /// do Perfil.
+  static Widget _syncBadge() =>
+      SyncStatusBadge(controller: inject<SyncStatusController>());
 
   static String? _authGuard(RouteState state) =>
       _currentRole() == null ? AuthRoutes.login : null;
@@ -235,6 +280,16 @@ class HomeModule extends Module {
             onEdit: role.canEditEquipment
                 ? () => context.pushNamed(HomeRoutes.editarEquipamento(id))
                 : null,
+            onSchedulePreventive: _canSchedule
+                ? () => _openSchedule(
+                    context,
+                    ScheduleFromEquipment(state.params['id']!),
+                  )
+                : null,
+            onDuplicatePreventive: _canSchedule
+                ? (MaintenanceOrder order) =>
+                      _openSchedule(context, DuplicateOrder(order))
+                : null,
           );
         },
       )
@@ -319,6 +374,7 @@ class HomeModule extends Module {
               return TabPlaceholderPage(
                 title: 'Olá, ${name.split(' ').first}',
                 subtitle: user?.role.label,
+                action: _syncBadge(),
               );
             },
           )
@@ -334,6 +390,7 @@ class HomeModule extends Module {
               onStoreSelected: (store) =>
                   context.pushNamed(HomeRoutes.loja(store.id)),
               onCreateStore: _canManage() ? () => _createStore(context) : null,
+              syncIndicator: _syncBadge(),
             ),
           )
           ..route(
@@ -364,6 +421,9 @@ class HomeModule extends Module {
                       arguments: 'Agenda',
                     )
                   : null,
+              onSchedulePreventive: _canSchedule
+                  ? () => _openSchedule(context, const ScheduleFromAgenda())
+                  : null,
             ),
           )
           ..route(
@@ -386,6 +446,7 @@ class HomeModule extends Module {
             child: (context, _) => TabPlaceholderPage(
               title: 'Perfil',
               subtitle: 'Configurações operacionais e conta',
+              action: _syncBadge(),
               children: [
                 KymButton(
                   label: 'Sair da conta',

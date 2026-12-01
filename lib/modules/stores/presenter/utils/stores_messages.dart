@@ -1,6 +1,5 @@
 import '../../domain/entities/store_filter.dart';
 import '../../domain/services/store_sync_trigger.dart';
-import '../controllers/stores_controller.dart';
 
 const String storesLoadErrorMessage = 'Não foi possível carregar as lojas.';
 
@@ -13,21 +12,6 @@ extension SyncFailureMessage on SyncFailureType {
         return 'O servidor não respondeu. Tente sincronizar de novo.';
       case SyncFailureType.unexpected:
         return 'Não foi possível sincronizar agora.';
-    }
-  }
-}
-
-extension SyncIndicatorLabel on SyncIndicator {
-  String get label {
-    switch (this) {
-      case SyncIndicator.unknown:
-        return 'Não sincronizado';
-      case SyncIndicator.synced:
-        return 'Sincronizado';
-      case SyncIndicator.offline:
-        return 'Offline';
-      case SyncIndicator.failed:
-        return 'Falha ao sincronizar';
     }
   }
 }
