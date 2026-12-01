@@ -2,7 +2,6 @@ import 'package:drift/drift.dart' show Value;
 import 'package:uuid/uuid.dart';
 
 import '../../../../app/database/app_database.dart' as local;
-import '../../../../app/sync/infra/outbox_mapper.dart';
 import '../../domain/entities/checklist_item.dart';
 import '../../domain/repositories/maintenance_record_repository.dart';
 import 'order_repository_impl.dart';
@@ -22,7 +21,10 @@ class MaintenanceRecordRepositoryImpl implements MaintenanceRecordRepository {
   /// aparelhos que iniciam a mesma ordem geram os mesmos ids, e o insert no
   /// servidor (que ignora duplicados) não repete os itens.
   static String checklistItemIdFor(String orderId, int position) =>
-      const Uuid().v5(orderId, 'checklist-item:$position');
+      const Uuid().v5(_checklistNamespace, '$orderId:$position');
+
+  /// Namespace fixo do uuid v5 dos itens do checklist.
+  static const _checklistNamespace = '5f0d3c9a-2b7e-4c61-9a8e-1d4b6e2f7a30';
 
   @override
   Stream<OrderWithPlace?> watchOrder(String orderId) => _db.maintenanceOrdersDao
@@ -83,17 +85,11 @@ class MaintenanceRecordRepositoryImpl implements MaintenanceRecordRepository {
       payload: {
         'status': local.OrderStatus.emAndamento.dbValue,
         'started_at': startedAt.toUtc().toIso8601String(),
-        // Offline, o aparelho pode não saber que o gestor cancelou ou
-        // concluiu a ordem: o servidor só aplica se ela ainda não terminou
-        // (em andamento entra para o reenvio não virar falha).
-        OutboxMapper.onlyIfKey: {
-          'status': [
-            local.OrderStatus.aberta.dbValue,
-            local.OrderStatus.agendada.dbValue,
-            local.OrderStatus.emAndamento.dbValue,
-          ],
-        },
       },
+      // Sem condição de status: se o gestor encerrou a ordem enquanto o
+      // técnico estava offline, o banco recusa o início (guard_closed_order,
+      // KY409) e vira o conflito comum da B22. A ordem continua encerrada e o
+      // checklist e as fotos sobem (regra 4 da sincronização no README).
     );
 
     // O checklist nasce uma vez só; reabrir a ordem não duplica os itens.

@@ -101,11 +101,10 @@ class SupabaseRemoteSyncDataSource implements RemoteSyncDataSource {
         if (changes.isEmpty) return;
         // O RLS não dá erro numa atualização bloqueada: só não altera nada.
         // Pedir a linha de volta é o jeito de perceber isso.
-        var query = table.update(changes).match(op.key);
-        for (final MapEntry(key: column, :value) in op.onlyIf.entries) {
-          query = query.inFilter(column, value);
-        }
-        final rows = await query.select(op.keyColumns.join(','));
+        final rows = await table
+            .update(changes)
+            .match(op.key)
+            .select(op.keyColumns.join(','));
         if (rows.isEmpty && op.table == 'maintenance_orders') {
           // A ordem saiu do alcance de quem a alterava offline: o gestor a
           // reatribuiu (a RLS passa a esconder a linha) ou a apagou. Tentar de

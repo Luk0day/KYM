@@ -386,18 +386,6 @@ void main() {
         expect(payloadOf(entries.first), {
           'status': 'em_andamento',
           'started_at': '2026-11-28T14:02:00.000Z',
-          '_only_if': {
-            'status': ['aberta', 'agendada', 'em_andamento'],
-          },
-        });
-        // A condição vai como filtro, não como coluna.
-        final startOp = const OutboxMapper().toRemote(entries.first);
-        expect(
-          startOp.data.keys,
-          unorderedEquals(['status', 'started_at', 'id']),
-        );
-        expect(startOp.onlyIf, {
-          'status': ['aberta', 'agendada', 'em_andamento'],
         });
         expect(payloadOf(entries[1]), {
           'id': 'item-1',

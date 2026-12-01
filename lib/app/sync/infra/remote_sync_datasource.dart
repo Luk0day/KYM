@@ -19,7 +19,6 @@ class RemoteOperation {
     required this.id,
     required this.data,
     this.keyColumns = const ['id'],
-    this.onlyIf = const {},
   });
 
   final RemoteOperationKind kind;
@@ -36,12 +35,6 @@ class RemoteOperation {
   /// Colunas que identificam a linha no servidor. Quase todas as tabelas usam
   /// `id`; `store_assignments` usa a chave composta `store_id` + `user_id`.
   final List<String> keyColumns;
-
-  /// Condição de uma atualização: coluna → valores aceitos no servidor. Se a
-  /// linha não tiver um deles, nada muda e o envio é recusado como a
-  /// atualização bloqueada pelo RLS (ex.: iniciar uma ordem que o gestor já
-  /// cancelou).
-  final Map<String, List<Object>> onlyIf;
 
   /// Valores da chave da linha, tirados de [data] (o `id` cai para [id]).
   Map<String, Object> get key => {
