@@ -102,14 +102,18 @@ class FakeReminderNotifications implements ReminderNotifications {
   Object? error;
   Object? permissionError;
   ReminderTarget? launchTarget;
+
+  /// Dono do [launchTarget]; nulo imita um payload antigo, sem usuário.
+  String? launchUserId;
   Completer<void>? gate;
 
   /// O "agora" do agendador; sem valor, usa o relógio do aparelho.
   DateTime? nowValue;
 
-  final _opened = StreamController<ReminderTarget>.broadcast();
+  final _opened = StreamController<OpenedReminder>.broadcast();
 
-  void tap(ReminderTarget target) => _opened.add(target);
+  void tap(ReminderTarget target, {String? userId}) =>
+      _opened.add(OpenedReminder(target: target, userId: userId));
 
   @override
   Future<void> replaceAll(List<Reminder> reminders) async {
@@ -136,14 +140,16 @@ class FakeReminderNotifications implements ReminderNotifications {
   Future<DateTime> now() async => nowValue ?? DateTime.now();
 
   @override
-  Stream<ReminderTarget> get opened => _opened.stream;
+  Stream<OpenedReminder> get opened => _opened.stream;
 
   @override
-  Future<ReminderTarget?> takeLaunchTarget() async {
+  Future<OpenedReminder?> takeLaunchTarget() async {
     if (error case final e?) throw e;
     final target = launchTarget;
     launchTarget = null;
-    return target;
+    return target == null
+        ? null
+        : OpenedReminder(target: target, userId: launchUserId);
   }
 
   @override

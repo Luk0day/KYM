@@ -35,7 +35,7 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
   final String timeZone;
   final DateTime Function() _clock;
 
-  final _opened = StreamController<ReminderTarget>.broadcast();
+  final _opened = StreamController<OpenedReminder>.broadcast();
   Future<void>? _ready;
   late tz.Location _location;
   bool _launchTaken = false;
@@ -77,12 +77,12 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
   }
 
   void _onResponse(NotificationResponse response) {
-    final target = ReminderPayload.decode(response.payload);
-    if (target != null) _opened.add(target);
+    final opened = ReminderPayload.decode(response.payload);
+    if (opened != null) _opened.add(opened);
   }
 
   @override
-  Stream<ReminderTarget> get opened => _opened.stream;
+  Stream<OpenedReminder> get opened => _opened.stream;
 
   @override
   Future<void> replaceAll(List<Reminder> reminders) async {
@@ -138,7 +138,7 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
     scheduledDate: toZoned(reminder.at),
     notificationDetails: _details,
     androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-    payload: ReminderPayload.encode(reminder.target),
+    payload: ReminderPayload.encode(reminder.target, reminder.userId),
   );
 
   /// A hora atual de Recife como `DateTime` simples (mesmos campos, sem
@@ -172,11 +172,13 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
   );
 
   @override
-  Future<ReminderTarget?> takeLaunchTarget() async {
+  Future<OpenedReminder?> takeLaunchTarget() async {
     if (_launchTaken) return null;
-    _launchTaken = true;
     await _init();
     final details = await _plugin.getNotificationAppLaunchDetails();
+    // Só marca depois de ler: se a leitura falhar, a próxima chamada tenta
+    // de novo, e o toque que abriu o app não se perde.
+    _launchTaken = true;
     if (details == null || !details.didNotificationLaunchApp) return null;
     return ReminderPayload.decode(details.notificationResponse?.payload);
   }
@@ -222,28 +224,65 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
   Future<void> dispose() => _opened.close();
 }
 
-/// Texto guardado na notificação para saber o que abrir no toque.
+/// Texto guardado na notificação para saber o que abrir no toque e de quem
+/// é o lembrete.
+///
+/// Formato: `user|<id do usuário>|<alvo>`. Payload sem o prefixo `user|` é de
+/// um lembrete agendado antes de ele levar o dono: decodifica o alvo, mas sem
+/// usuário.
 abstract final class ReminderPayload {
+  static const String _user = 'user';
   static const String _order = 'order';
   static const String _overdue = 'overdue';
 
-  static String encode(ReminderTarget target) => switch (target) {
-    OrderReminderTarget(:final orderId, :final equipmentId) =>
-      '$_order|$orderId|$equipmentId',
-    OverdueOrdersTarget() => _overdue,
-  };
+  static String encode(ReminderTarget target, String userId) {
+    final owner = '$_user|${Uri.encodeComponent(userId)}';
+    return switch (target) {
+      OrderReminderTarget(:final orderId, :final equipmentId) =>
+        '$owner|$_order|$orderId|$equipmentId',
+      OverdueOrdersTarget() => '$owner|$_overdue',
+    };
+  }
 
   /// Nulo se o texto não for de um lembrete conhecido.
-  static ReminderTarget? decode(String? payload) {
+  static OpenedReminder? decode(String? payload) {
     if (payload == null) return null;
-    if (payload == _overdue) return const OverdueOrdersTarget();
     final parts = payload.split('|');
+    if (parts.first != _user) {
+      final target = _target(parts);
+      return target == null
+          ? _unknown(payload)
+          : OpenedReminder(target: target, userId: null);
+    }
+    final userId = parts.length > 2 ? _userId(parts[1]) : '';
+    final target = userId.isEmpty ? null : _target(parts.sublist(2));
+    if (target == null) return _unknown(payload);
+    return OpenedReminder(target: target, userId: userId);
+  }
+
+  static ReminderTarget? _target(List<String> parts) {
+    if (parts.length == 1 && parts[0] == _overdue) {
+      return const OverdueOrdersTarget();
+    }
     if (parts.length == 3 &&
         parts[0] == _order &&
         parts[1].isNotEmpty &&
         parts[2].isNotEmpty) {
       return OrderReminderTarget(orderId: parts[1], equipmentId: parts[2]);
     }
+    return null;
+  }
+
+  /// Vazio se o id não for um texto codificado válido.
+  static String _userId(String encoded) {
+    try {
+      return Uri.decodeComponent(encoded);
+    } on FormatException {
+      return '';
+    }
+  }
+
+  static OpenedReminder? _unknown(String payload) {
     developer.log('payload desconhecido: $payload', name: 'kym.reminders');
     return null;
   }

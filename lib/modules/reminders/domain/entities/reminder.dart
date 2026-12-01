@@ -37,6 +37,28 @@ final class OverdueOrdersTarget extends ReminderTarget {
   String toString() => 'OverdueOrdersTarget()';
 }
 
+/// O lembrete que a pessoa tocou: o que abrir e de quem ele é. [userId] nulo
+/// é o de um payload agendado antes de ele levar o dono; não dá para saber
+/// de quem é, então não deve abrir.
+final class OpenedReminder {
+  const OpenedReminder({required this.target, required this.userId});
+
+  final ReminderTarget target;
+  final String? userId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OpenedReminder &&
+      other.target == target &&
+      other.userId == userId;
+
+  @override
+  int get hashCode => Object.hash(target, userId);
+
+  @override
+  String toString() => 'OpenedReminder($target, $userId)';
+}
+
 /// Notificação local agendada no aparelho (B49).
 class Reminder {
   const Reminder({
@@ -45,6 +67,7 @@ class Reminder {
     required this.body,
     required this.at,
     required this.target,
+    required this.userId,
   });
 
   /// Estável para a mesma ordem e o mesmo momento (ver [ReminderIds]):
@@ -57,6 +80,10 @@ class Reminder {
   final DateTime at;
   final ReminderTarget target;
 
+  /// Dono do lembrete: o usuário para quem foi montado. Vai no payload da
+  /// notificação, para o toque só abrir para ele.
+  final String userId;
+
   @override
   bool operator ==(Object other) =>
       other is Reminder &&
@@ -64,13 +91,14 @@ class Reminder {
       other.title == title &&
       other.body == body &&
       other.at == at &&
-      other.target == target;
+      other.target == target &&
+      other.userId == userId;
 
   @override
-  int get hashCode => Object.hash(id, title, body, at, target);
+  int get hashCode => Object.hash(id, title, body, at, target, userId);
 
   @override
-  String toString() => 'Reminder($id, $at, $title, $body, $target)';
+  String toString() => 'Reminder($id, $at, $title, $body, $target, $userId)';
 }
 
 /// Ids das notificações (inteiros de 32 bits, como o Android exige).

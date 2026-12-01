@@ -17,8 +17,8 @@ Reminder _reminder(int id, DateTime at, {ReminderTarget? target}) => Reminder(
   title: 'Manutenção amanhã',
   body: 'Preventiva: Freezer 3 · Loja Centro',
   at: at,
-  target:
-      target ?? const OrderReminderTarget(orderId: 'o1', equipmentId: 'e1'),
+  target: target ?? const OrderReminderTarget(orderId: 'o1', equipmentId: 'e1'),
+  userId: 'tec',
 );
 
 NotificationsEnabledOptions _iosOptions(bool enabled) =>
@@ -58,9 +58,8 @@ void main() {
               as DidReceiveNotificationResponseCallback?;
       return true;
     });
-    when(() => plugin.pendingNotificationRequests()).thenAnswer(
-      (_) async => const [],
-    );
+    when(() => plugin.pendingNotificationRequests())
+        .thenAnswer((_) async => const []);
     when(() => plugin.cancel(id: any(named: 'id'))).thenAnswer((_) async {});
     when(() => plugin.cancelAll()).thenAnswer((_) async {});
     when(
@@ -125,13 +124,16 @@ void main() {
           scheduledDate: captureAny(named: 'scheduledDate'),
           notificationDetails: any(named: 'notificationDetails'),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          payload: 'order|o1|e1',
+          payload: 'user|tec|order|o1|e1',
         ),
       ).captured;
       expect(captured[0], 1);
       final first = captured[1] as tz.TZDateTime;
       expect(first.location.name, 'America/Recife');
-      expect((first.year, first.month, first.day, first.hour), (2026, 11, 30, 8));
+      expect(
+        (first.year, first.month, first.day, first.hour),
+        (2026, 11, 30, 8),
+      );
       // Recife é UTC-3 o ano todo.
       expect(first.toUtc().hour, 11);
       expect(captured[2], 3);
@@ -201,14 +203,16 @@ void main() {
       await scheduler.replaceAll(const []);
       await scheduler.cancelAll();
 
-      final settings = verify(
-        () => plugin.initialize(
-          settings: captureAny(named: 'settings'),
-          onDidReceiveNotificationResponse: any(
-            named: 'onDidReceiveNotificationResponse',
-          ),
-        ),
-      ).captured.single as InitializationSettings;
+      final settings =
+          verify(
+                () => plugin.initialize(
+                  settings: captureAny(named: 'settings'),
+                  onDidReceiveNotificationResponse: any(
+                    named: 'onDidReceiveNotificationResponse',
+                  ),
+                ),
+              ).captured.single
+              as InitializationSettings;
       expect(settings.android?.defaultIcon, 'ic_stat_kym');
       expect(settings.iOS?.requestAlertPermission, isFalse);
       verify(() => plugin.cancelAll()).called(1);
@@ -245,77 +249,141 @@ void main() {
     );
 
     verifyNever(() => plugin.pendingNotificationRequests());
-    final date = verify(
-      () => plugin.zonedSchedule(
-        id: ReminderIds.test,
-        title: any(named: 'title'),
-        body: any(named: 'body'),
-        scheduledDate: captureAny(named: 'scheduledDate'),
-        notificationDetails: any(named: 'notificationDetails'),
-        androidScheduleMode: any(named: 'androidScheduleMode'),
-        payload: 'overdue',
-      ),
-    ).captured.single as tz.TZDateTime;
+    final date =
+        verify(
+              () => plugin.zonedSchedule(
+                id: ReminderIds.test,
+                title: any(named: 'title'),
+                body: any(named: 'body'),
+                scheduledDate: captureAny(named: 'scheduledDate'),
+                notificationDetails: any(named: 'notificationDetails'),
+                androidScheduleMode: any(named: 'androidScheduleMode'),
+                payload: 'user|tec|overdue',
+              ),
+            ).captured.single
+            as tz.TZDateTime;
     expect(date.second, 10);
   });
 
   group('toques', () {
-    test('o toque chega em opened; payload desconhecido é ignorado', () async {
-      await scheduler.cancelAll();
-      final targets = <ReminderTarget>[];
-      final sub = scheduler.opened.listen(targets.add);
+    NotificationResponse response(String payload) => NotificationResponse(
+      notificationResponseType: NotificationResponseType.selectedNotification,
+      payload: payload,
+    );
 
-      onTap!(
-        const NotificationResponse(
-          notificationResponseType:
-              NotificationResponseType.selectedNotification,
-          payload: 'order|o1|e1',
-        ),
-      );
-      onTap!(
-        const NotificationResponse(
-          notificationResponseType:
-              NotificationResponseType.selectedNotification,
-          payload: 'lixo',
-        ),
-      );
+    NotificationAppLaunchDetails launchedBy(String payload) =>
+        NotificationAppLaunchDetails(
+          true,
+          notificationResponse: response(payload),
+        );
+
+    test('o toque chega em opened com o dono; payload desconhecido é '
+        'ignorado', () async {
+      await scheduler.cancelAll();
+      final taps = <OpenedReminder>[];
+      final sub = scheduler.opened.listen(taps.add);
+
+      onTap!(response('user|tec|order|o1|e1'));
+      onTap!(response('lixo'));
       await pumpEventQueue();
 
-      expect(targets, [
-        const OrderReminderTarget(orderId: 'o1', equipmentId: 'e1'),
+      expect(taps, [
+        const OpenedReminder(
+          target: OrderReminderTarget(orderId: 'o1', equipmentId: 'e1'),
+          userId: 'tec',
+        ),
       ]);
       await sub.cancel();
     });
 
-    test('takeLaunchTarget devolve o lembrete que abriu o app uma vez', () async {
-      when(() => plugin.getNotificationAppLaunchDetails()).thenAnswer(
-        (_) async => const NotificationAppLaunchDetails(
-          true,
-          notificationResponse: NotificationResponse(
-            notificationResponseType:
-                NotificationResponseType.selectedNotification,
-            payload: 'overdue',
-          ),
-        ),
-      );
+    test('toque de payload antigo chega sem dono', () async {
+      await scheduler.cancelAll();
+      final taps = <OpenedReminder>[];
+      final sub = scheduler.opened.listen(taps.add);
 
-      expect(await scheduler.takeLaunchTarget(), const OverdueOrdersTarget());
-      expect(await scheduler.takeLaunchTarget(), isNull);
+      onTap!(response('overdue'));
+      await pumpEventQueue();
+
+      expect(taps, [
+        const OpenedReminder(target: OverdueOrdersTarget(), userId: null),
+      ]);
+      await sub.cancel();
     });
 
+    test(
+      'takeLaunchTarget devolve o lembrete que abriu o app uma vez',
+      () async {
+        when(() => plugin.getNotificationAppLaunchDetails())
+            .thenAnswer((_) async => launchedBy('user|tec|overdue'));
+
+        expect(
+          await scheduler.takeLaunchTarget(),
+          const OpenedReminder(target: OverdueOrdersTarget(), userId: 'tec'),
+        );
+        expect(await scheduler.takeLaunchTarget(), isNull);
+      },
+    );
+
+    test(
+      'falha na primeira leitura: a chamada seguinte tenta de novo',
+      () async {
+        var reads = 0;
+        when(() => plugin.getNotificationAppLaunchDetails())
+            .thenAnswer((_) async {
+              if (reads++ == 0) throw StateError('plugin');
+              return launchedBy('user|tec|overdue');
+            });
+
+        await expectLater(scheduler.takeLaunchTarget(), throwsStateError);
+        expect(
+          await scheduler.takeLaunchTarget(),
+          const OpenedReminder(target: OverdueOrdersTarget(), userId: 'tec'),
+        );
+        expect(await scheduler.takeLaunchTarget(), isNull);
+        expect(reads, 2);
+      },
+    );
+
+    test(
+      'falha ao iniciar o plugin: a chamada seguinte tenta de novo',
+      () async {
+        var inits = 0;
+        when(
+          () => plugin.initialize(
+            settings: any(named: 'settings'),
+            onDidReceiveNotificationResponse: any(
+              named: 'onDidReceiveNotificationResponse',
+            ),
+          ),
+        ).thenAnswer((invocation) async {
+          if (inits++ == 0) throw StateError('init');
+          onTap =
+              invocation.namedArguments[#onDidReceiveNotificationResponse]
+                  as DidReceiveNotificationResponseCallback?;
+          return true;
+        });
+        when(() => plugin.getNotificationAppLaunchDetails())
+            .thenAnswer((_) async => launchedBy('user|tec|overdue'));
+
+        await expectLater(scheduler.takeLaunchTarget(), throwsStateError);
+        expect(
+          await scheduler.takeLaunchTarget(),
+          const OpenedReminder(target: OverdueOrdersTarget(), userId: 'tec'),
+        );
+      },
+    );
+
     test('app aberto normalmente: sem alvo', () async {
-      when(() => plugin.getNotificationAppLaunchDetails()).thenAnswer(
-        (_) async => const NotificationAppLaunchDetails(false),
-      );
+      when(() => plugin.getNotificationAppLaunchDetails())
+          .thenAnswer((_) async => const NotificationAppLaunchDetails(false));
       expect(await scheduler.takeLaunchTarget(), isNull);
 
       final other = LocalNotificationsReminderScheduler(
         plugin: plugin,
         platform: TargetPlatform.android,
       );
-      when(
-        () => plugin.getNotificationAppLaunchDetails(),
-      ).thenAnswer((_) async => null);
+      when(() => plugin.getNotificationAppLaunchDetails())
+          .thenAnswer((_) async => null);
       expect(await other.takeLaunchTarget(), isNull);
       await other.dispose();
     });
@@ -325,22 +393,23 @@ void main() {
     test('Android 13+: consulta e pede ao sistema', () async {
       final android = _Android();
       when(
-        () => plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin
-        >(),
+        () => plugin
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >(),
       ).thenReturn(android);
-      when(() => android.areNotificationsEnabled()).thenAnswer((_) async => false);
-      when(
-        () => android.requestNotificationsPermission(),
-      ).thenAnswer((_) async => true);
+      when(() => android.areNotificationsEnabled())
+          .thenAnswer((_) async => false);
+      when(() => android.requestNotificationsPermission())
+          .thenAnswer((_) async => true);
 
       expect(await scheduler.isGranted(), isFalse);
       expect(await scheduler.request(), isTrue);
 
-      when(() => android.areNotificationsEnabled()).thenAnswer((_) async => null);
-      when(
-        () => android.requestNotificationsPermission(),
-      ).thenAnswer((_) async => null);
+      when(() => android.areNotificationsEnabled())
+          .thenAnswer((_) async => null);
+      when(() => android.requestNotificationsPermission())
+          .thenAnswer((_) async => null);
       expect(await scheduler.isGranted(), isTrue);
       expect(await scheduler.request(), isFalse);
     });
@@ -352,23 +421,23 @@ void main() {
         platform: TargetPlatform.iOS,
       );
       when(
-        () => plugin.resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin
-        >(),
+        () => plugin
+            .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin
+            >(),
       ).thenReturn(ios);
-      when(() => ios.checkPermissions()).thenAnswer((_) async => _iosOptions(false));
-      when(
-        () => ios.requestPermissions(alert: true, sound: true),
-      ).thenAnswer((_) async => true);
+      when(() => ios.checkPermissions())
+          .thenAnswer((_) async => _iosOptions(false));
+      when(() => ios.requestPermissions(alert: true, sound: true))
+          .thenAnswer((_) async => true);
 
       expect(await scheduler.isGranted(), isFalse);
       expect(await scheduler.request(), isTrue);
       verify(() => ios.requestPermissions(alert: true, sound: true)).called(1);
 
       when(() => ios.checkPermissions()).thenAnswer((_) async => null);
-      when(
-        () => ios.requestPermissions(alert: true, sound: true),
-      ).thenAnswer((_) async => null);
+      when(() => ios.requestPermissions(alert: true, sound: true))
+          .thenAnswer((_) async => null);
       expect(await scheduler.isGranted(), isTrue);
       expect(await scheduler.request(), isFalse);
     });

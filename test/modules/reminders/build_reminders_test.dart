@@ -42,14 +42,22 @@ void main() {
           title: 'Manutenção amanhã',
           body: 'Preventiva: Freezer 3 · Loja Centro',
           at: DateTime(2026, 11, 30, 8),
-          target: const OrderReminderTarget(orderId: 'o1', equipmentId: 'eq-o1'),
+          target: const OrderReminderTarget(
+            orderId: 'o1',
+            equipmentId: 'eq-o1',
+          ),
+          userId: 'tec',
         ),
         Reminder(
           id: ReminderIds.orderDayOf('o1'),
           title: 'Manutenção hoje',
           body: 'Preventiva: Freezer 3 · Loja Centro',
           at: DateTime(2026, 12, 1, 8),
-          target: const OrderReminderTarget(orderId: 'o1', equipmentId: 'eq-o1'),
+          target: const OrderReminderTarget(
+            orderId: 'o1',
+            equipmentId: 'eq-o1',
+          ),
+          userId: 'tec',
         ),
       ]);
     });
@@ -86,18 +94,24 @@ void main() {
           agendaItem(id: 'sem-tecnico', date: date, assignedTo: null),
           agendaItem(id: 'sem-data'),
           agendaItem(id: 'feita', date: date, status: OrderStatus.concluida),
-          agendaItem(id: 'cancelada', date: date, status: OrderStatus.cancelada),
+          agendaItem(
+            id: 'cancelada',
+            date: date,
+            status: OrderStatus.cancelada,
+          ),
           agendaItem(id: 'atrasada', date: DateTime(2026, 11, 20)),
           agendaItem(id: 'aberta', date: date, status: OrderStatus.aberta),
-          agendaItem(id: 'andamento', date: date, status: OrderStatus.emAndamento),
+          agendaItem(
+            id: 'andamento',
+            date: date,
+            status: OrderStatus.emAndamento,
+          ),
         ],
         now: now,
       );
 
       expect(
-        reminders
-            .map((r) => (r.target as OrderReminderTarget).orderId)
-            .toSet(),
+        reminders.map((r) => (r.target as OrderReminderTarget).orderId).toSet(),
         {'aberta', 'andamento'},
       );
     });
@@ -150,6 +164,15 @@ void main() {
   });
 
   group('gestor', () {
+    test('o resumo leva o id do gestor como dono', () {
+      final reminders = build(
+        user: _gestor,
+        items: [agendaItem(id: 'atrasada', date: DateTime(2026, 11, 27))],
+        now: now,
+      );
+      expect(reminders, isNotEmpty);
+      expect(reminders.map((r) => r.userId).toSet(), {'ges'});
+    });
     test('resumo diário nos dias com ordens atrasadas', () {
       final reminders = build(
         user: _gestor,
@@ -173,7 +196,10 @@ void main() {
       expect(reminders[1].body, overdueMessage(1));
       // A partir de 02/12, a ordem de 01/12 também está atrasada.
       expect(reminders[2].body, overdueMessage(2));
-      expect(reminders.every((r) => r.target == const OverdueOrdersTarget()), isTrue);
+      expect(
+        reminders.every((r) => r.target == const OverdueOrdersTarget()),
+        isTrue,
+      );
       expect(reminders.first.title, 'Ordens atrasadas');
       expect(reminders.map((r) => r.id).toSet(), hasLength(7));
     });
@@ -231,10 +257,7 @@ void main() {
 
       final summary = ReminderIds.overdueSummary(DateTime(2026, 11, 29, 8));
       expect(summary, greaterThanOrEqualTo(1 << 30));
-      expect(
-        ReminderIds.overdueSummary(DateTime(2026, 11, 30)),
-        summary + 1,
-      );
+      expect(ReminderIds.overdueSummary(DateTime(2026, 11, 30)), summary + 1);
       expect(ReminderIds.test, greaterThan(summary));
       expect(ReminderIds.test, lessThanOrEqualTo(0x7FFFFFFF));
     });
@@ -243,9 +266,15 @@ void main() {
   test('igualdade dos alvos e dos lembretes', () {
     const a = OrderReminderTarget(orderId: 'o', equipmentId: 'e');
     expect(a, const OrderReminderTarget(orderId: 'o', equipmentId: 'e'));
-    expect(a.hashCode, const OrderReminderTarget(orderId: 'o', equipmentId: 'e').hashCode);
+    expect(
+      a.hashCode,
+      const OrderReminderTarget(orderId: 'o', equipmentId: 'e').hashCode,
+    );
     expect(a, isNot(const OverdueOrdersTarget()));
-    expect(const OverdueOrdersTarget().hashCode, const OverdueOrdersTarget().hashCode);
+    expect(
+      const OverdueOrdersTarget().hashCode,
+      const OverdueOrdersTarget().hashCode,
+    );
     expect(a.toString(), contains('o'));
     expect(const OverdueOrdersTarget().toString(), 'OverdueOrdersTarget()');
 
@@ -255,10 +284,18 @@ void main() {
       body: 'b',
       at: DateTime(2026),
       target: a,
+      userId: 'u1',
     );
     expect(
       reminder,
-      Reminder(id: 1, title: 't', body: 'b', at: DateTime(2026), target: a),
+      Reminder(
+        id: 1,
+        title: 't',
+        body: 'b',
+        at: DateTime(2026),
+        target: a,
+        userId: 'u1',
+      ),
     );
     expect(reminder.hashCode, isA<int>());
     expect(reminder.toString(), contains('Reminder(1'));

@@ -26,12 +26,12 @@ class RemindersCoordinator with WidgetsBindingObserver {
   final ReminderScheduler _scheduler;
 
   void Function(ReminderTarget target)? _opener;
-  ReminderTarget? _pendingOpen;
+  OpenedReminder? _pendingOpen;
 
   bool _started = false;
   String? _userId;
   StreamSubscription<void>? _changes;
-  StreamSubscription<ReminderTarget>? _taps;
+  StreamSubscription<OpenedReminder>? _taps;
   Future<void>? _running;
   bool _again = false;
 
@@ -49,9 +49,9 @@ class RemindersCoordinator with WidgetsBindingObserver {
   /// sem ninguém para abrir fica guardado até aqui.
   void attach(void Function(ReminderTarget target) opener) {
     _opener = opener;
-    if (_pendingOpen case final target?) {
+    if (_pendingOpen case final pending? when _session.user != null) {
       _pendingOpen = null;
-      opener(target);
+      _deliver(pending, opener);
     }
   }
 
@@ -63,8 +63,8 @@ class RemindersCoordinator with WidgetsBindingObserver {
   /// Abre o lembrete que iniciou o app, se houver.
   Future<void> openLaunchTarget() async {
     try {
-      final target = await _scheduler.takeLaunchTarget();
-      if (target != null) _open(target);
+      final opened = await _scheduler.takeLaunchTarget();
+      if (opened != null) _open(opened);
     } catch (error) {
       developer.log(
         'lembrete de abertura',
@@ -74,13 +74,32 @@ class RemindersCoordinator with WidgetsBindingObserver {
     }
   }
 
-  void _open(ReminderTarget target) {
+  void _open(OpenedReminder opened) {
     final opener = _opener;
     if (opener == null || _session.user == null) {
-      _pendingOpen = target;
+      _pendingOpen = opened;
       return;
     }
-    opener(target);
+    _deliver(opened, opener);
+  }
+
+  /// Só abre para o usuário para quem o lembrete foi montado. Vale para o
+  /// toque com o app aberto, para o que abriu o app e para o que ficou
+  /// guardado: a sessão pode ter mudado (sessão expirada e login de outra
+  /// pessoa, notificação de quem saiu ainda na bandeja). Payload antigo, sem
+  /// dono, também é descartado.
+  void _deliver(
+    OpenedReminder opened,
+    void Function(ReminderTarget target) opener,
+  ) {
+    if (opened.userId == null || opened.userId != _session.user?.id) {
+      developer.log(
+        'lembrete descartado: não é do usuário logado',
+        name: 'kym.reminders',
+      );
+      return;
+    }
+    opener(opened.target);
   }
 
   void _onSession() {

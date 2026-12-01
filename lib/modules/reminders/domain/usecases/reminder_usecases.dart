@@ -132,7 +132,11 @@ class ScheduleTestReminder {
   /// relógio de parede de Recife em que os lembretes são agendados.
   final DateTime Function()? _clock;
 
-  Future<DateTime> call({Duration delay = const Duration(seconds: 10)}) async {
+  /// [userId] é o dono: só ele abre o lembrete no toque.
+  Future<DateTime> call(
+    String userId, {
+    Duration delay = const Duration(seconds: 10),
+  }) async {
     final at = (_clock?.call() ?? await _scheduler.now()).add(delay);
     await _scheduler.scheduleTest(
       Reminder(
@@ -141,6 +145,7 @@ class ScheduleTestReminder {
         body: 'Os lembretes de manutenção do KYM estão funcionando.',
         at: at,
         target: const OverdueOrdersTarget(),
+        userId: userId,
       ),
     );
     return at;

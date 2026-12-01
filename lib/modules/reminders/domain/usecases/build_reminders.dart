@@ -33,7 +33,7 @@ class BuildReminders {
   }) {
     final reminders = switch (user.role) {
       UserRole.tecnico => _forTechnician(user.id, items, now),
-      UserRole.gestor => _forManager(items, now),
+      UserRole.gestor => _forManager(user.id, items, now),
       UserRole.lojista => <Reminder>[],
     }..sort((a, b) => a.at.compareTo(b.at));
     return reminders.take(maxReminders).toList();
@@ -67,6 +67,7 @@ class BuildReminders {
             body: subject,
             at: dayBefore,
             target: target,
+            userId: userId,
           ),
         );
       }
@@ -79,6 +80,7 @@ class BuildReminders {
             body: subject,
             at: dayOf,
             target: target,
+            userId: userId,
           ),
         );
       }
@@ -86,7 +88,11 @@ class BuildReminders {
     return reminders;
   }
 
-  List<Reminder> _forManager(List<AgendaItem> items, DateTime now) {
+  List<Reminder> _forManager(
+    String userId,
+    List<AgendaItem> items,
+    DateTime now,
+  ) {
     final today = dateOnly(now);
     // Começa hoje, se ainda não passou da hora; senão, amanhã.
     final first =
@@ -109,6 +115,7 @@ class BuildReminders {
             body: overdueMessage(overdue),
             at: at,
             target: const OverdueOrdersTarget(),
+            userId: userId,
           ),
         );
       }

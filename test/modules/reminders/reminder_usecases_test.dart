@@ -240,6 +240,7 @@ void main() {
         notifications.nowValue = DateTime(2026, 12, 1, 7, 30);
 
         final at = await ScheduleTestReminder(notifications)(
+          'tec',
           delay: const Duration(seconds: 30),
         );
 
@@ -250,10 +251,13 @@ void main() {
   });
 
   test('ScheduleTestReminder agenda daqui a 10 s, com id próprio', () async {
-    final at = await ScheduleTestReminder(notifications, clock: () => now)();
+    final at = await ScheduleTestReminder(notifications, clock: () => now)(
+      'tec',
+    );
 
     expect(at, now.add(const Duration(seconds: 10)));
     expect(notifications.tests.single.id, ReminderIds.test);
+    expect(notifications.tests.single.userId, 'tec');
     expect(notifications.tests.single.at, at);
   });
 
@@ -264,15 +268,37 @@ void main() {
   });
 
   group('ReminderPayload', () {
-    test('ida e volta', () {
-      const order = OrderReminderTarget(orderId: 'o1', equipmentId: 'e1');
-      expect(ReminderPayload.encode(order), 'order|o1|e1');
-      expect(ReminderPayload.decode('order|o1|e1'), order);
+    const order = OrderReminderTarget(orderId: 'o1', equipmentId: 'e1');
+
+    test('ida e volta levam o id do usuário', () {
+      expect(
+        ReminderPayload.decode(ReminderPayload.encode(order, 'tec')),
+        const OpenedReminder(target: order, userId: 'tec'),
+      );
       expect(
         ReminderPayload.decode(
-          ReminderPayload.encode(const OverdueOrdersTarget()),
+          ReminderPayload.encode(const OverdueOrdersTarget(), 'ges'),
         ),
-        const OverdueOrdersTarget(),
+        const OpenedReminder(target: OverdueOrdersTarget(), userId: 'ges'),
+      );
+    });
+
+    test('id de usuário com separador sobrevive à ida e volta', () {
+      final decoded = ReminderPayload.decode(
+        ReminderPayload.encode(order, 'a|b/c'),
+      );
+      expect(decoded?.userId, 'a|b/c');
+      expect(decoded?.target, order);
+    });
+
+    test('payload antigo, sem id de usuário, vem sem dono', () {
+      expect(
+        ReminderPayload.decode('order|o1|e1'),
+        const OpenedReminder(target: order, userId: null),
+      );
+      expect(
+        ReminderPayload.decode('overdue'),
+        const OpenedReminder(target: OverdueOrdersTarget(), userId: null),
       );
     });
 
@@ -282,6 +308,8 @@ void main() {
       expect(ReminderPayload.decode('order|o1'), isNull);
       expect(ReminderPayload.decode('order||e1'), isNull);
       expect(ReminderPayload.decode('outra|a|b'), isNull);
+      expect(ReminderPayload.decode('user||overdue'), isNull);
+      expect(ReminderPayload.decode('user|tec|outra'), isNull);
     });
   });
 
@@ -296,6 +324,7 @@ void main() {
         body: 'b',
         at: now,
         target: const OverdueOrdersTarget(),
+        userId: 'tec',
       ),
     );
     expect(await disabled.opened.isEmpty, isTrue);

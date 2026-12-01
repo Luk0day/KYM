@@ -49,7 +49,10 @@ void main() {
     final repository = AuthRepositoryImpl(
       FakeAuthDataSource(latency: Duration.zero),
     );
-    session = SessionController(GetCurrentUser(repository), SignOut(repository));
+    session = SessionController(
+      GetCurrentUser(repository),
+      SignOut(repository),
+    );
     coordinator = RemindersCoordinator(
       session,
       RefreshReminders(
@@ -85,9 +88,7 @@ void main() {
     expect(scheduledOrders(), {'minha'});
     final calls = notifications.replaceCalls;
 
-    orders.emit([
-      agendaItem(id: 'nova', date: DateTime(2099, 2, 1)),
-    ]);
+    orders.emit([agendaItem(id: 'nova', date: DateTime(2099, 2, 1))]);
     await pumpEventQueue();
 
     expect(notifications.replaceCalls, greaterThan(calls));
@@ -158,7 +159,7 @@ void main() {
         ..start()
         ..attach(opener);
 
-      notifications.tap(target);
+      notifications.tap(target, userId: 'tec');
       await pumpEventQueue();
 
       expect(opened, [target]);
@@ -168,7 +169,7 @@ void main() {
       session.start(_tecnico);
       coordinator.start();
 
-      notifications.tap(target);
+      notifications.tap(target, userId: 'tec');
       await pumpEventQueue();
       expect(opened, isEmpty);
 
@@ -176,7 +177,7 @@ void main() {
       expect(opened, [target]);
 
       coordinator.detach(opener);
-      notifications.tap(const OverdueOrdersTarget());
+      notifications.tap(const OverdueOrdersTarget(), userId: 'tec');
       await pumpEventQueue();
       expect(opened, [target]);
     });
@@ -184,7 +185,7 @@ void main() {
     test('sem sessão, o toque guardado é descartado no logout', () async {
       session.start(_tecnico);
       coordinator.start();
-      notifications.tap(target);
+      notifications.tap(target, userId: 'tec');
       await pumpEventQueue();
 
       await session.signOut();
@@ -197,6 +198,7 @@ void main() {
     test('abre o lembrete que iniciou o app', () async {
       session.start(_tecnico);
       notifications.launchTarget = const OverdueOrdersTarget();
+      notifications.launchUserId = 'tec';
       coordinator
         ..start()
         ..attach(opener);
@@ -205,6 +207,78 @@ void main() {
       await coordinator.openLaunchTarget();
 
       expect(opened, [const OverdueOrdersTarget()]);
+    });
+
+    test('toque de lembrete de outro usuário é descartado', () async {
+      session.start(_tecnico);
+      coordinator
+        ..start()
+        ..attach(opener);
+
+      notifications.tap(target, userId: 'tec2');
+      await pumpEventQueue();
+
+      expect(opened, isEmpty);
+    });
+
+    test('toque de payload sem id de usuário é descartado', () async {
+      session.start(_tecnico);
+      coordinator
+        ..start()
+        ..attach(opener);
+
+      notifications.tap(target);
+      await pumpEventQueue();
+
+      expect(opened, isEmpty);
+    });
+
+    test('toque adiado só abre se o dono for quem logou', () async {
+      // Sem sessão ainda: o toque fica guardado; a checagem é na hora de abrir.
+      coordinator.start();
+      notifications.tap(target, userId: 'tec2');
+      await pumpEventQueue();
+      session.start(_tecnico);
+      coordinator.attach(opener);
+      await pumpEventQueue();
+
+      expect(opened, isEmpty);
+    });
+
+    test('toque adiado do dono abre quando a casca aparece', () async {
+      coordinator.start();
+      notifications.tap(target, userId: 'tec');
+      await pumpEventQueue();
+      session.start(_tecnico);
+      coordinator.attach(opener);
+
+      expect(opened, [target]);
+    });
+
+    test('lembrete de abertura de outro usuário é descartado', () async {
+      session.start(_tecnico);
+      notifications
+        ..launchTarget = const OverdueOrdersTarget()
+        ..launchUserId = 'tec2';
+      coordinator
+        ..start()
+        ..attach(opener);
+
+      await coordinator.openLaunchTarget();
+
+      expect(opened, isEmpty);
+    });
+
+    test('lembrete de abertura sem id de usuário é descartado', () async {
+      session.start(_tecnico);
+      notifications.launchTarget = const OverdueOrdersTarget();
+      coordinator
+        ..start()
+        ..attach(opener);
+
+      await coordinator.openLaunchTarget();
+
+      expect(opened, isEmpty);
     });
 
     test('erro ao ler o lembrete de abertura não escapa', () async {

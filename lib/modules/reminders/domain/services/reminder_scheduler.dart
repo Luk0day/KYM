@@ -14,10 +14,10 @@ abstract interface class ReminderScheduler {
   Future<void> scheduleTest(Reminder reminder);
 
   /// Toques nos lembretes com o app aberto ou em segundo plano.
-  Stream<ReminderTarget> get opened;
+  Stream<OpenedReminder> get opened;
 
   /// O lembrete que abriu o app, se foi isso. Devolve um valor uma vez só.
-  Future<ReminderTarget?> takeLaunchTarget();
+  Future<OpenedReminder?> takeLaunchTarget();
 
   /// A hora atual no fuso em que os lembretes são agendados, como `DateTime`
   /// simples com os mesmos campos (sem fuso). As regras e o agendamento usam

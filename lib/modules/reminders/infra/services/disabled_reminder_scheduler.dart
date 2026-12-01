@@ -16,10 +16,10 @@ class DisabledReminderScheduler implements ReminderNotifications {
   Future<void> scheduleTest(Reminder reminder) async {}
 
   @override
-  Stream<ReminderTarget> get opened => const Stream.empty();
+  Stream<OpenedReminder> get opened => const Stream.empty();
 
   @override
-  Future<ReminderTarget?> takeLaunchTarget() async => null;
+  Future<OpenedReminder?> takeLaunchTarget() async => null;
 
   @override
   Future<DateTime> now() async => DateTime.now();
