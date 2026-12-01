@@ -205,32 +205,22 @@ void main() {
   });
 
   group('sincronização', () {
-    test('antes de sincronizar, o estado é desconhecido', () {
-      final controller = build();
-      addTearDown(controller.dispose);
-
-      expect(controller.syncIndicator, SyncIndicator.unknown);
-      expect(SyncIndicator.unknown.label, 'Não sincronizado');
-    });
-
     test('sucesso devolve true e não deixa mensagem', () async {
       final controller = build();
       addTearDown(controller.dispose);
 
       expect(await controller.refresh(), isTrue);
       expect(controller.syncMessage, isNull);
-      expect(controller.syncIndicator, SyncIndicator.synced);
       verify(syncService.sync).called(1);
     });
 
-    test('sem sincronização real, o selo continua escondido', () async {
+    test('sem sincronização real, também não deixa mensagem', () async {
       when(syncService.sync).thenAnswer((_) async => false);
       final controller = build();
       addTearDown(controller.dispose);
 
       expect(await controller.refresh(), isTrue);
       expect(controller.syncMessage, isNull);
-      expect(controller.syncIndicator, SyncIndicator.unknown);
     });
 
     test('o serviço provisório avisa que não sincronizou', () async {
@@ -249,12 +239,6 @@ void main() {
 
         expect(await controller.refresh(), isFalse);
         expect(controller.syncMessage, entry.value);
-        expect(
-          controller.syncIndicator,
-          entry.key == SyncFailureType.offline
-              ? SyncIndicator.offline
-              : SyncIndicator.failed,
-        );
       });
     }
 
@@ -273,13 +257,12 @@ void main() {
       final controller = build();
       addTearDown(controller.dispose);
       await controller.refresh();
-      expect(controller.syncIndicator, SyncIndicator.offline);
+      expect(controller.syncMessage, isNotNull);
 
       when(syncService.sync).thenAnswer((_) async => true);
       await controller.refresh();
 
       expect(controller.syncMessage, isNull);
-      expect(controller.syncIndicator, SyncIndicator.synced);
     });
 
     test('a mensagem de erro de leitura é clara', () {

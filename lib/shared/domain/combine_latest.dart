@@ -17,6 +17,18 @@ Stream<R> combineLatest3<A, B, C, R>(
   R Function(A a, B b, C c) combine,
 ) => _combine<R>([a, b, c], (v) => combine(v[0] as A, v[1] as B, v[2] as C));
 
+/// Igual a [combineLatest2], para quatro streams.
+Stream<R> combineLatest4<A, B, C, D, R>(
+  Stream<A> a,
+  Stream<B> b,
+  Stream<C> c,
+  Stream<D> d,
+  R Function(A a, B b, C c, D d) combine,
+) => _combine<R>(
+  [a, b, c, d],
+  (v) => combine(v[0] as A, v[1] as B, v[2] as C, v[3] as D),
+);
+
 Stream<R> _combine<R>(
   List<Stream<Object?>> sources,
   R Function(List<Object?> values) combine,

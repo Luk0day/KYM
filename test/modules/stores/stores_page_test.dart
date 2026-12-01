@@ -14,7 +14,6 @@ import 'package:kym/modules/stores/presenter/pages/stores_page.dart';
 import 'package:kym/modules/stores/presenter/utils/stores_messages.dart';
 import 'package:kym/modules/stores/presenter/widgets/store_filter_chips.dart';
 import 'package:kym/modules/stores/presenter/widgets/store_tile.dart';
-import 'package:kym/modules/stores/presenter/widgets/sync_status_pill.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../support/store_fakes.dart';
@@ -42,6 +41,7 @@ void main() {
     StoreListRepository? repo,
     UserRole role = UserRole.tecnico,
     Size size = const Size(390, 844),
+    Widget? syncIndicator,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -61,6 +61,7 @@ void main() {
         home: StoresPage(
           controller: controller,
           onStoreSelected: (store) => selected = store,
+          syncIndicator: syncIndicator,
         ),
       ),
     );
@@ -92,14 +93,34 @@ void main() {
   }
 
   group('cabeçalho', () {
-    testWidgets('mostra título e quantidade, sem selo antes de sincronizar', (
-      tester,
-    ) async {
+    testWidgets('mostra título e quantidade', (tester) async {
       await pumpPage(tester);
 
       expect(find.text('Lojas'), findsOneWidget);
       expect(find.text('2 lojas'), findsOneWidget);
-      expect(find.byType(SyncStatusPill), findsNothing);
+    });
+
+    testWidgets('mostra o indicador de sync recebido no topo', (
+      tester,
+    ) async {
+      await pumpPage(tester, syncIndicator: const Text('selo'));
+
+      expect(find.text('selo'), findsOneWidget);
+    });
+
+    testWidgets('o indicador de sync fica alinhado à direita', (
+      tester,
+    ) async {
+      const badge = Key('selo');
+      await pumpPage(
+        tester,
+        syncIndicator: const SizedBox(key: badge, width: 80, height: 28),
+      );
+
+      final screenWidth = tester.view.physicalSize.width /
+          tester.view.devicePixelRatio;
+      // Margem lateral do cabeçalho: 20.
+      expect(tester.getTopRight(find.byKey(badge)).dx, screenWidth - 20);
     });
 
     testWidgets('a quantidade é o total, mesmo buscando', (tester) async {
@@ -289,10 +310,9 @@ void main() {
 
       verify(syncService.sync).called(1);
       expect(find.byType(SnackBar), findsNothing);
-      expect(find.text('Sincronizado'), findsOneWidget);
     });
 
-    testWidgets('sem sincronização real, puxar não mostra o selo', (
+    testWidgets('sem sincronização real, puxar não avisa nada', (
       tester,
     ) async {
       when(syncService.sync).thenAnswer((_) async => false);
@@ -306,11 +326,10 @@ void main() {
       await tester.pumpAndSettle();
 
       verify(syncService.sync).called(1);
-      expect(find.byType(SyncStatusPill), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
     });
 
-    testWidgets('falha offline avisa, mantém a lista e troca o selo', (
+    testWidgets('falha offline avisa e mantém a lista', (
       tester,
     ) async {
       when(syncService.sync)
@@ -325,11 +344,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(SyncFailureType.offline.userMessage), findsOneWidget);
-      expect(find.text('Offline'), findsOneWidget);
       expect(find.text('Carrefour Água Fria'), findsOneWidget);
     });
 
-    testWidgets('falha do servidor troca o selo para falha', (tester) async {
+    testWidgets('falha do servidor avisa', (tester) async {
       when(syncService.sync)
           .thenThrow(const SyncFailure(SyncFailureType.server));
       await pumpPage(tester);
@@ -341,7 +359,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Falha ao sincronizar'), findsOneWidget);
+      expect(find.text(SyncFailureType.server.userMessage), findsOneWidget);
     });
   });
 
