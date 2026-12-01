@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -16,6 +17,7 @@ import 'package:kym/modules/stores/presenter/pages/store_assignments_page.dart';
 import 'package:kym/modules/stores/presenter/pages/store_detail_page.dart';
 import 'package:kym/modules/stores/presenter/pages/store_form_page.dart';
 import 'package:kym/modules/stores/presenter/pages/stores_page.dart';
+import 'package:kym/modules/stores/presenter/utils/store_form_messages.dart';
 
 /// Fluxo real do gestor (B29): login, aba Lojas e as telas de cadastro, com o
 /// banco do seed em memória.
@@ -91,6 +93,27 @@ Future<List<Map<String, dynamic>>> _payloads(
     for (final e in entries)
       if (e.entity == entity) jsonDecode(e.payload) as Map<String, dynamic>,
   ];
+}
+
+/// Marca o item da fila como recusado até esgotar as tentativas. Sem
+/// transação (como o `markFailed`), que travaria com as consultas que a tela
+/// observa no relógio falso do teste.
+Future<void> _exhaust(
+  WidgetTester tester,
+  AppDatabase db,
+  int id,
+  String error,
+) async {
+  await tester.runAsync(
+    () => (db.update(db.outbox)..where((o) => o.id.equals(id))).write(
+      OutboxCompanion(
+        status: const Value(OutboxStatus.failed),
+        attempts: const Value(5),
+        lastError: Value(error),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -306,6 +329,110 @@ void main() {
       find.widgetWithText(CheckboxListTile, 'Técnico Teste'),
     );
     expect(tile.value, isTrue);
+    await _closeApp(tester);
+  });
+
+  testWidgets(
+    'atribuição que não subiu aparece como não enviada e pode ser refeita',
+    (tester) async {
+      final db = await _openStores(tester, 'gestor@kym.test');
+      await _openStore(tester, 'Loja Shopping');
+
+      await _tapText(tester, 'Técnicos e lojistas');
+      await tester.tap(find.text('Técnico Teste'));
+      await tester.pumpAndSettle();
+      await _tapText(tester, 'Salvar atribuições');
+      await _waitSnackBar(tester);
+
+      // O servidor recusa a inclusão até esgotar as tentativas.
+      final entry = (await tester.runAsync(db.outboxDao.listPending))!.single;
+      await _exhaust(tester, db, entry.id, '[42501] RLS');
+
+      await _tapText(tester, 'Técnicos e lojistas');
+      final tile = tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'Técnico Teste'),
+      );
+      expect(tile.value, isFalse, reason: 'vale o que está no servidor');
+      expect(find.text(assignmentsFailedRowLabel), findsOneWidget);
+      expect(
+        find.text(assignmentsFailedMessage(['Técnico Teste'])),
+        findsOneWidget,
+      );
+
+      // Refaz: marca de novo e salva. O item esgotado sai da fila.
+      await tester.tap(find.text('Técnico Teste'));
+      await tester.pumpAndSettle();
+      await _tapText(tester, 'Salvar atribuições');
+      await _waitSnackBar(tester);
+
+      final queue = (await tester.runAsync(
+        () => db.outboxDao.listUnsent(OutboxEntity.storeAssignment),
+      ))!;
+      expect(queue.single.status, OutboxStatus.pending);
+      expect(queue.single.attempts, 0);
+      await _closeApp(tester);
+    },
+  );
+
+  testWidgets(
+    'loja recusada por código repetido avisa no detalhe e no formulário',
+    (tester) async {
+      final db = await _openStores(tester, 'gestor@kym.test');
+      const shopping = '00000000-0000-4000-8000-0000000000a3';
+      final id = (await tester.runAsync(
+        () => db.outboxDao.enqueue(
+          operation: OutboxOperation.insert,
+          entity: OutboxEntity.store,
+          entityId: shopping,
+          userId: 'fake-gestor-id',
+          payload: {'id': shopping, 'code': 'LJ-003'},
+        ),
+      ))!;
+      await _exhaust(
+        tester,
+        db,
+        id,
+        '[23505] duplicate key value violates unique constraint',
+      );
+
+      await _openStore(tester, 'Loja Shopping');
+      expect(find.text(storeCodeRejectedBanner('LJ-003')), findsOneWidget);
+
+      await _tapText(tester, 'Editar loja');
+      expect(find.text(storeCodeRejectedByServer), findsOneWidget);
+      await _closeApp(tester);
+    },
+  );
+
+  testWidgets('equipamento instalado antes de 1990 abre o seletor de data', (
+    tester,
+  ) async {
+    final db = await _openStores(tester, 'gestor@kym.test');
+    await tester.runAsync(
+      () =>
+          (db.update(
+            db.equipments,
+          )..where((e) => e.name.equals('Ar-condicionado Salão'))).write(
+            EquipmentsCompanion(installedAt: Value(DateTime(1985, 3, 10))),
+          ),
+    );
+    await _openStore(tester, 'Loja Centro');
+    await _tapText(tester, 'Ar-condicionado Salão');
+    await _tapText(tester, 'Editar');
+
+    await _tapText(tester, '10/03/1985');
+
+    // Antes da correção, o seletor nem abria: o assert do `initialDate`
+    // anterior ao `firstDate` estourava no toque.
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    // Na fonte dos testes (cada letra é um quadrado largo), a data por
+    // extenso estoura o cabeçalho do seletor do Material; no aparelho, não.
+    expect(
+      tester.takeException(),
+      anyOf(isNull, predicate((e) => '$e'.contains('overflowed'))),
+    );
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
     await _closeApp(tester);
   });
 

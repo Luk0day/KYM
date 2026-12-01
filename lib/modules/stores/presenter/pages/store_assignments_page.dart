@@ -23,6 +23,15 @@ const String assignmentsNotFound = 'Loja não encontrada.';
 const String assignmentsSavedMessage =
     'Atribuições salvas. Valem para cada pessoa depois da sincronização dela.';
 const String assignmentsUnchangedMessage = 'Nenhuma alteração para salvar.';
+const String assignmentsDiscardedMessage =
+    'Alterações que não subiram foram descartadas. Vale a lista salva.';
+const String assignmentsFailedRowLabel = 'Alteração não enviada';
+
+/// Aviso das alterações que esgotaram as tentativas de envio.
+String assignmentsFailedMessage(List<String> names) =>
+    'Não foi possível enviar a última alteração de ${names.join(', ')}. '
+    'A lista mostra o que está valendo no servidor: marque de novo e salve '
+    'para refazer.';
 
 /// Atribuição de técnicos e lojistas a uma loja (B29), só para o gestor e só
 /// online. Sem atribuição, um técnico novo não vê a loja.
@@ -59,7 +68,11 @@ class _StoreAssignmentsPageState extends State<StoreAssignmentsPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          changes == 0 ? assignmentsUnchangedMessage : assignmentsSavedMessage,
+          _controller.discardedFailed
+              ? assignmentsDiscardedMessage
+              : changes == 0
+              ? assignmentsUnchangedMessage
+              : assignmentsSavedMessage,
         ),
       ),
     );
@@ -122,6 +135,11 @@ class _StoreAssignmentsPageState extends State<StoreAssignmentsPage> {
         children: [
           if (_controller.saveFailed) ...[
             const KymBanner(message: assignmentsSaveError),
+            const SizedBox(height: 16),
+          ],
+          if (_controller.failedNames case final names
+              when names.isNotEmpty) ...[
+            KymBanner(message: assignmentsFailedMessage(names)),
             const SizedBox(height: 16),
           ],
           Text(
@@ -209,6 +227,14 @@ class _Section extends StatelessWidget {
                       users[i].name.isEmpty ? 'Sem nome' : users[i].name,
                       style: AppTextStyles.body,
                     ),
+                    subtitle: controller.hasFailed(users[i].id)
+                        ? Text(
+                            assignmentsFailedRowLabel,
+                            style: AppTextStyles.metadata.copyWith(
+                              color: AppColors.textPrimary,
+                            ),
+                          )
+                        : null,
                   ),
                 ],
               ],

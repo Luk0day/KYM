@@ -9,6 +9,7 @@ import '../../domain/errors/store_validation_exception.dart';
 import '../../domain/rules/store_rules.dart';
 import '../../domain/usecases/save_store.dart';
 import '../../domain/usecases/set_store_active.dart';
+import '../../domain/usecases/watch_store_code_rejected.dart';
 import '../../domain/usecases/watch_store_detail.dart';
 import '../utils/store_form_messages.dart';
 
@@ -21,6 +22,7 @@ class StoreFormController extends ChangeNotifier {
     this._saveStore,
     this._setStoreActive,
     this._session,
+    this._watchCodeRejected,
   ) {
     for (final field in _fields) {
       field.addListener(_onEdited);
@@ -31,6 +33,7 @@ class StoreFormController extends ChangeNotifier {
   final SaveStore _saveStore;
   final SetStoreActive _setStoreActive;
   final SessionController _session;
+  final WatchStoreCodeRejected _watchCodeRejected;
 
   final name = TextEditingController();
   final code = TextEditingController();
@@ -94,6 +97,10 @@ class StoreFormController extends ChangeNotifier {
         _status = StoreFormStatus.notFound;
       } else {
         _fill(store);
+        // O servidor recusou o código: o campo já abre apontando o problema.
+        if (await firstValue(_watchCodeRejected(id))) {
+          _errors = const {StoreField.code: storeCodeRejectedByServer};
+        }
         _status = StoreFormStatus.ready;
       }
     } catch (_) {

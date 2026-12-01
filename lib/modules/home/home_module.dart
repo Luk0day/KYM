@@ -34,6 +34,8 @@ import '../qr_codes/presenter/controllers/store_qr_codes_controller.dart';
 import '../qr_codes/presenter/pages/qr_codes_page.dart';
 import '../qr_codes/presenter/pages/store_qr_codes_page.dart';
 import '../stores/domain/repositories/store_repository.dart';
+import '../stores/domain/usecases/watch_store_code_rejected.dart';
+import '../stores/domain/usecases/watch_store_detail.dart';
 import '../stores/presenter/controllers/store_assignments_controller.dart';
 import '../stores/presenter/controllers/store_detail_controller.dart';
 import '../stores/presenter/controllers/store_form_controller.dart';
@@ -145,7 +147,8 @@ class HomeModule extends Module {
         provide: (scoped) {
           scoped
             ..addChangeNotifier<StoreDetailController>(
-              StoreDetailController.new,
+              (WatchStoreDetail watch, WatchStoreCodeRejected rejected) =>
+                  StoreDetailController(watch, watchCodeRejected: rejected),
             )
             ..addChangeNotifier<EquipmentListController>(
               EquipmentListController.new,

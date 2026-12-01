@@ -31,11 +31,16 @@ class KymDateField extends StatelessWidget {
       '${date.month.toString().padLeft(2, '0')}/${date.year}';
 
   Future<void> _pick(BuildContext context) async {
+    // O seletor exige a data inicial dentro do intervalo. Uma data já gravada
+    // antes de [firstDate] (ex.: equipamento instalado em 1985) alarga o
+    // início para continuar selecionável; uma depois de [lastDate] abre no
+    // limite, que segue valendo.
     final initial = value ?? lastDate;
+    final first = initial.isBefore(firstDate) ? initial : firstDate;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial.isAfter(lastDate) ? lastDate : initial,
-      firstDate: firstDate,
+      firstDate: first,
       lastDate: lastDate,
       helpText: label,
       cancelText: 'Cancelar',
