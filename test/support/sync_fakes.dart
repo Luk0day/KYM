@@ -48,7 +48,9 @@ class FakeSyncGateway implements SyncGateway {
   FakeSyncGateway({
     this._pending = 0,
     this._failed = 0,
-    this._activity = const SyncActivity(lastOutcome: SyncOutcome.reachedServer),
+    this._activity = const SyncActivity(
+      lastOutcome: SyncOutcome.reachedServer,
+    ),
   });
 
   int _pending;
@@ -58,9 +60,8 @@ class FakeSyncGateway implements SyncGateway {
   final _failedChanges = StreamController<int>.broadcast(sync: true);
   final _activityChanges = StreamController<SyncActivity>.broadcast(sync: true);
   List<SyncConflictNotice> _conflicts = const [];
-  final _conflictChanges = StreamController<List<SyncConflictNotice>>.broadcast(
-    sync: true,
-  );
+  final _conflictChanges =
+      StreamController<List<SyncConflictNotice>>.broadcast(sync: true);
   int dismissCalls = 0;
 
   /// Lançado por [dismissConflicts], se houver.
@@ -88,6 +89,10 @@ class FakeSyncGateway implements SyncGateway {
   /// Completa o [syncNow]; sem ele, o envio termina na hora.
   Completer<void>? syncGate;
 
+  /// Completa o [countUnsent]; sem ele, a contagem volta na hora.
+  Completer<void>? countGate;
+  int countCalls = 0;
+
   set pending(int value) => _pendingChanges.add(_pending = value);
   set failed(int value) => _failedChanges.add(_failed = value);
   set activity(SyncActivity value) => _activityChanges.add(_activity = value);
@@ -97,8 +102,11 @@ class FakeSyncGateway implements SyncGateway {
       _withCurrent(() => _pending, _pendingChanges.stream);
 
   @override
-  Future<UnsentOperations> countUnsent() async =>
-      unsent ?? UnsentOperations(own: _pending);
+  Future<UnsentOperations> countUnsent() async {
+    countCalls++;
+    await countGate?.future;
+    return unsent ?? UnsentOperations(own: _pending);
+  }
 
   @override
   Stream<int> watchFailedCount() =>

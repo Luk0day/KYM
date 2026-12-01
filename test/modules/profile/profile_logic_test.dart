@@ -31,6 +31,7 @@ import 'package:kym/modules/sync/domain/entities/unsent_operations.dart';
 import 'package:kym/modules/sync/infra/services/unavailable_sync_gateway.dart';
 
 import '../../app/sync/fake_remote_sync_datasource.dart';
+import '../../app/sync/server_rows.dart';
 import '../../support/sync_fakes.dart';
 
 class _Disk implements LocalFileStore {
@@ -287,6 +288,42 @@ void main() {
       expect(await db.select(db.outbox).get(), isEmpty);
       expect(await db.select(db.syncState).get(), isEmpty);
       expect(service.isPaused, isFalse);
+    });
+
+    test('baixada em andamento termina antes da limpeza e nada sobrevive',
+        () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final remote = FakeRemoteSyncDataSource();
+      addTearDown(remote.sessionController.close);
+      final now = DateTime(2026, 11, 29, 10);
+      remote.serverUpsert('stores', serverStore('s1'));
+      final service = SyncService(
+        outbox: db.outboxDao,
+        remote: remote,
+        puller: IncrementalPuller(db: db, remote: remote, clock: () => now),
+        clock: () => now,
+      );
+      addTearDown(service.dispose);
+      final gate = Completer<void>();
+      remote.onFetch = (_, _) => gate.future;
+
+      final round = service.sync();
+      await pumpEventQueue();
+      expect(remote.fetches, isNotEmpty);
+      var cleaned = false;
+      final cleaning = DriftLocalDataCleaner(db, _Disk(), sync: service)
+          .clearAll()
+          .then((_) => cleaned = true);
+      await pumpEventQueue();
+      expect(cleaned, isFalse);
+
+      gate.complete();
+      await cleaning;
+      await round;
+
+      expect(await db.select(db.stores).get(), isEmpty);
+      expect(await db.select(db.syncState).get(), isEmpty);
     });
   });
 
@@ -545,7 +582,10 @@ void main() {
       final outcome = await c.requestSignOut();
 
       expect(outcome, isA<NeedsConfirmation>());
-      expect((outcome as NeedsConfirmation).unsent, const UnsentOperations(own: 3));
+      expect(
+        (outcome as NeedsConfirmation).unsent,
+        const UnsentOperations(own: 3),
+      );
       expect(cleaner.calls, 0);
     });
 
@@ -590,7 +630,10 @@ void main() {
 
       final outcome = await c.syncAndSignOut();
 
-      expect((outcome as NeedsConfirmation).unsent, const UnsentOperations(own: 1));
+      expect(
+        (outcome as NeedsConfirmation).unsent,
+        const UnsentOperations(own: 1),
+      );
       expect(c.isSigningOut, isFalse);
       expect(cleaner.calls, 0);
     });
@@ -601,7 +644,10 @@ void main() {
 
       final outcome = await c.syncAndSignOut();
 
-      expect((outcome as NeedsConfirmation).unsent, const UnsentOperations(own: 2));
+      expect(
+        (outcome as NeedsConfirmation).unsent,
+        const UnsentOperations(own: 2),
+      );
     });
 
     test('sair mesmo assim descarta as pendências', () async {
@@ -646,6 +692,35 @@ void main() {
       gateway.pendingAfterSync = 0;
       gateway.syncGate!.complete();
       expect(await leaving, isA<SignedOut>());
+    });
+
+    test('dois toques seguidos em sair: o segundo devolve ocupado', () async {
+      gateway = FakeSyncGateway()..countGate = Completer<void>();
+      final c = build();
+
+      final first = c.requestSignOut();
+      await pumpEventQueue();
+      expect(c.isSigningOut, isTrue);
+      expect(await c.requestSignOut(), isA<SignOutBusy>());
+      expect(await c.syncNow(), isTrue);
+      expect(gateway.fullSyncCalls, 0);
+
+      gateway.countGate!.complete();
+      expect(await first, isA<SignedOut>());
+      expect(gateway.countCalls, 1);
+      expect(cleaner.calls, 1);
+    });
+
+    test('depois de pedir confirmação, a saída fica livre para o laço',
+        () async {
+      gateway = FakeSyncGateway(pending: 2);
+      final c = build();
+
+      expect(await c.requestSignOut(), isA<NeedsConfirmation>());
+      expect(c.isSigningOut, isFalse);
+      expect(c.canSignOut, isTrue);
+      expect(await c.signOutAnyway(), isA<SignedOut>());
+      expect(cleaner.calls, 1);
     });
 
     test('sem conseguir contar, pergunta com o número desconhecido', () async {

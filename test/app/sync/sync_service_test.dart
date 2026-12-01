@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/database/app_database.dart';
 import 'package:kym/app/sync/incremental_puller.dart';
 import 'package:kym/app/sync/infra/remote_sync_datasource.dart';
+import 'package:kym/app/sync/photo_uploader.dart';
 import 'package:kym/app/sync/retry_policy.dart';
 import 'package:kym/app/sync/sync_exception.dart';
 import 'package:kym/app/sync/sync_service.dart';
@@ -743,6 +744,102 @@ void main() {
       expect(remote.pushedIds, ['o1']);
     });
 
+    test('rodada que falha durante a pausa não agenda nova tentativa',
+        () async {
+      // Relógio real: o timer espera de verdade.
+      service = SyncService(
+        outbox: db.outboxDao,
+        remote: remote,
+        retryPolicy: const RetryPolicy(
+          baseDelay: Duration(milliseconds: 50),
+        ),
+      );
+      final gate = Completer<void>();
+      remote.onPush = (_) async {
+        await gate.future;
+        throw const SyncServerException('recusado');
+      };
+      await enqueueOrder('o1');
+
+      service.start();
+      await pumpEventQueue();
+      final pausing = service.pause();
+      gate.complete();
+      await pausing;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(remote.pushedIds, ['o1']);
+    });
+
+    test('pausar cancela a nova tentativa já agendada', () async {
+      service = SyncService(
+        outbox: db.outboxDao,
+        remote: remote,
+        retryPolicy: const RetryPolicy(
+          baseDelay: Duration(milliseconds: 100),
+        ),
+      );
+      remote.onPush = (_) => throw const SyncServerException('recusado');
+      await enqueueOrder('o1');
+
+      service.start();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(remote.pushedIds, ['o1']);
+      expect(service.isRunning, isFalse);
+      await service.pause();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+
+      expect(remote.pushedIds, ['o1']);
+    });
+
+    test('volta extra pedida antes da pausa não roda', () async {
+      await enqueueOrder('o1');
+      final gate = Completer<void>();
+      remote.onPush = (op) => op.id == 'o1' ? gate.future : null;
+
+      final round = service.sync();
+      await pumpEventQueue();
+      await enqueueOrder('o2');
+      final extra = service.sync();
+      final pausing = service.pause();
+      gate.complete();
+      await pausing;
+      await round;
+      await extra;
+      await pumpEventQueue();
+
+      expect(remote.pushedIds, ['o1']);
+      expect(remote.userIdLookups, 1);
+    });
+
+    test('pausa durante o envio dos arquivos não deixa a volta extra rodar',
+        () async {
+      final gate = Completer<void>();
+      final uploader = _GatedUploader(gate.future);
+      service = SyncService(
+        outbox: db.outboxDao,
+        remote: remote,
+        uploader: uploader,
+        clock: () => now,
+      );
+
+      final round = service.sync();
+      await pumpEventQueue();
+      expect(uploader.runs, 1);
+      // Pedido que chega com a rodada já nos arquivos: pediria uma volta
+      // extra ao fim dela.
+      final extra = service.sync();
+      final pausing = service.pause();
+      gate.complete();
+      await pausing;
+      await round;
+      await extra;
+      await pumpEventQueue();
+
+      expect(uploader.runs, 1);
+      expect(remote.userIdLookups, 1);
+    });
+
     test('fullPull pedido na pausa é feito depois do resume', () async {
       final pulling = SyncService(
         outbox: db.outboxDao,
@@ -766,4 +863,20 @@ void main() {
       await pulling.dispose();
     });
   });
+}
+
+/// Envio de arquivos que fica preso até o teste soltar, para pausar o
+/// serviço quando a rodada já passou de todas as outras guardas.
+class _GatedUploader implements PhotoUploader {
+  _GatedUploader(this._gate);
+
+  final Future<void> _gate;
+  int runs = 0;
+
+  @override
+  Future<UploadResult> run({required String userId}) async {
+    runs++;
+    await _gate;
+    return const UploadResult();
+  }
 }
