@@ -82,6 +82,7 @@ class _ProfilePageState extends State<ProfilePage> {
           }
       }
     }
+    // SignOutBusy: outra ação em andamento, nada a fazer.
     if (outcome is SignedOut && mounted) widget.onSignedOut();
   }
 
@@ -101,6 +102,7 @@ class _ProfilePageState extends State<ProfilePage> {
               _SyncSection(
                 status: widget.syncStatus,
                 syncing: _controller.isSyncing,
+                canSync: !_controller.isSigningOut,
                 failed: _syncFailed,
                 now: widget.clock(),
                 onSyncNow: _syncNow,
@@ -115,7 +117,9 @@ class _ProfilePageState extends State<ProfilePage> {
                 variant: KymButtonVariant.destructive,
                 leading: const Icon(Icons.logout_rounded, size: 20),
                 isLoading: _controller.isSigningOut,
-                onPressed: _signOut,
+                onPressed: _controller.canSignOut || _controller.isSigningOut
+                    ? _signOut
+                    : null,
               ),
               const SizedBox(height: 24),
               if (_controller.appVersion case final version?)
@@ -252,6 +256,7 @@ class _SyncSection extends StatelessWidget {
   const _SyncSection({
     required this.status,
     required this.syncing,
+    required this.canSync,
     required this.failed,
     required this.now,
     required this.onSyncNow,
@@ -259,6 +264,7 @@ class _SyncSection extends StatelessWidget {
 
   final SyncStatusController status;
   final bool syncing;
+  final bool canSync;
   final bool failed;
   final DateTime now;
   final VoidCallback onSyncNow;
@@ -289,7 +295,7 @@ class _SyncSection extends StatelessWidget {
           variant: KymButtonVariant.secondary,
           leading: const Icon(Icons.sync_rounded, size: 20),
           isLoading: syncing,
-          onPressed: available ? onSyncNow : null,
+          onPressed: available && canSync ? onSyncNow : null,
         ),
       ],
     );

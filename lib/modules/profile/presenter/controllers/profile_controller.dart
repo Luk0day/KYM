@@ -20,6 +20,11 @@ class SignedOut extends SignOutOutcome {
   const SignedOut();
 }
 
+/// Outra ação (sincronizar agora) está em andamento: nada foi feito.
+class SignOutBusy extends SignOutOutcome {
+  const SignOutBusy();
+}
+
 /// Há operações não enviadas: a tela pergunta antes de sair.
 class NeedsConfirmation extends SignOutOutcome {
   const NeedsConfirmation(this.pending);
@@ -82,6 +87,9 @@ class ProfileController extends ChangeNotifier {
   /// Saída em andamento (inclusive o "Sincronizar e sair").
   bool get isSigningOut => _signingOut;
 
+  /// Sair só é possível sem sincronização nem saída em andamento.
+  bool get canSignOut => !_syncing && !_signingOut;
+
   /// Iniciais do nome (ou do e-mail) para o avatar.
   String get initials {
     final source = (user?.displayName?.trim().isNotEmpty ?? false)
@@ -132,7 +140,7 @@ class ProfileController extends ChangeNotifier {
   /// "Sincronizar agora". Falta de rede e recusas aparecem no indicador;
   /// devolve `false` só em erro inesperado.
   Future<bool> syncNow() async {
-    if (_syncing) return true;
+    if (_syncing || _signingOut) return true;
     _setSyncing(true);
     try {
       await _syncNow();
@@ -148,6 +156,7 @@ class ProfileController extends ChangeNotifier {
   /// Toque em "Sair": sem pendências sai direto; com pendências, pede
   /// confirmação.
   Future<SignOutOutcome> requestSignOut() async {
+    if (_syncing) return const SignOutBusy();
     final pending = await _safeCount();
     if (pending == null || pending > 0) return NeedsConfirmation(pending);
     await _signOut();
@@ -157,6 +166,7 @@ class ProfileController extends ChangeNotifier {
   /// "Sincronizar e sair": só sai se a fila zerar. Senão, devolve quantas
   /// operações ficaram.
   Future<SignOutOutcome> syncAndSignOut() async {
+    if (_syncing) return const SignOutBusy();
     _setSigningOut(true);
     int? remaining;
     try {
@@ -175,6 +185,7 @@ class ProfileController extends ChangeNotifier {
 
   /// "Sair mesmo assim": as operações não enviadas são perdidas.
   Future<SignOutOutcome> signOutAnyway() async {
+    if (_syncing) return const SignOutBusy();
     await _signOut();
     return const SignedOut();
   }

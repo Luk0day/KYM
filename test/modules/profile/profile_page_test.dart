@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/storage/key_value_store.dart';
@@ -192,6 +194,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(syncNowErrorMessage), findsOneWidget);
+  });
+
+  testWidgets('durante o sincronizar agora, o sair fica desabilitado', (
+    tester,
+  ) async {
+    gateway.syncGate = Completer<void>();
+    await pump(tester);
+
+    await tester.tap(find.text('Sincronizar agora'));
+    await tester.pump();
+
+    await tester.scrollUntilVisible(find.text('Sair da conta'), 200);
+    final signOut = find.widgetWithText(OutlinedButton, 'Sair da conta');
+    expect(tester.widget<OutlinedButton>(signOut).onPressed, isNull);
+    await tester.tap(find.text('Sair da conta'), warnIfMissed: false);
+    await tester.pump();
+    expect(signedOut, 0);
+
+    gateway.syncGate!.complete();
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+    expect(tester.widget<OutlinedButton>(signOut).onPressed, isNotNull);
   });
 
   group('sair', () {

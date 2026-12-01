@@ -492,6 +492,42 @@ void main() {
       expect(cleaner.calls, 1);
     });
 
+    test('durante o sincronizar agora, não sai e devolve ocupado', () async {
+      gateway.syncGate = Completer<void>();
+      final c = build();
+      final syncing = c.syncNow();
+      expect(c.isSyncing, isTrue);
+      expect(c.canSignOut, isFalse);
+
+      expect(await c.requestSignOut(), isA<SignOutBusy>());
+      expect(await c.syncAndSignOut(), isA<SignOutBusy>());
+      expect(await c.signOutAnyway(), isA<SignOutBusy>());
+      expect(cleaner.calls, 0);
+      expect(c.isSigningOut, isFalse);
+
+      gateway.syncGate!.complete();
+      await syncing;
+      expect(c.canSignOut, isTrue);
+    });
+
+    test('durante a saída, sincronizar agora não chama o caso de uso', () async {
+      gateway = FakeSyncGateway(pending: 2)..syncGate = Completer<void>();
+      final c = build();
+      final leaving = c.syncAndSignOut();
+      await pumpEventQueue();
+      expect(c.isSigningOut, isTrue);
+      expect(c.canSignOut, isFalse);
+      final calls = gateway.syncCalls;
+
+      expect(await c.syncNow(), isTrue);
+
+      expect(gateway.syncCalls, calls);
+      expect(c.isSyncing, isFalse);
+      gateway.pendingAfterSync = 0;
+      gateway.syncGate!.complete();
+      expect(await leaving, isA<SignedOut>());
+    });
+
     test('sem conseguir contar, pergunta com o número desconhecido', () async {
       final c = ProfileController(
         _session(clear: ClearLocalData(cleaner)),
