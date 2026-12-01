@@ -83,6 +83,8 @@ void main() {
     scheduler = LocalNotificationsReminderScheduler(
       plugin: plugin,
       platform: TargetPlatform.android,
+      // 29/11, 9h em Recife: os lembretes dos testes ficam no futuro.
+      clock: () => DateTime.utc(2026, 11, 29, 12),
     );
   });
 
@@ -125,6 +127,66 @@ void main() {
       // Recife é UTC-3 o ano todo.
       expect(first.toUtc().hour, 11);
       expect(captured[2], 3);
+    });
+
+    test('lembrete que já passou no fuso do app não é agendado', () async {
+      // Aparelho em UTC-4 às 7h30: o lembrete das 8h passou no filtro local,
+      // mas em Recife já são 8h30.
+      await scheduler.dispose();
+      scheduler = LocalNotificationsReminderScheduler(
+        plugin: plugin,
+        platform: TargetPlatform.android,
+        clock: () => DateTime.utc(2026, 11, 30, 11, 30),
+      );
+
+      await scheduler.replaceAll([
+        _reminder(1, DateTime(2026, 11, 30, 8)),
+        _reminder(2, DateTime(2026, 12, 1, 8)),
+      ]);
+
+      final ids = verify(
+        () => plugin.zonedSchedule(
+          id: captureAny(named: 'id'),
+          title: any(named: 'title'),
+          body: any(named: 'body'),
+          scheduledDate: any(named: 'scheduledDate'),
+          notificationDetails: any(named: 'notificationDetails'),
+          androidScheduleMode: any(named: 'androidScheduleMode'),
+          payload: any(named: 'payload'),
+        ),
+      ).captured;
+      expect(ids, [2]);
+    });
+
+    test('um lembrete que falha não impede os seguintes', () async {
+      when(
+        () => plugin.zonedSchedule(
+          id: 1,
+          title: any(named: 'title'),
+          body: any(named: 'body'),
+          scheduledDate: any(named: 'scheduledDate'),
+          notificationDetails: any(named: 'notificationDetails'),
+          androidScheduleMode: any(named: 'androidScheduleMode'),
+          payload: any(named: 'payload'),
+        ),
+      ).thenThrow(ArgumentError('data no passado'));
+
+      await scheduler.replaceAll([
+        _reminder(1, DateTime(2026, 11, 30, 8)),
+        _reminder(2, DateTime(2026, 12, 1, 8)),
+      ]);
+
+      verify(
+        () => plugin.zonedSchedule(
+          id: 2,
+          title: any(named: 'title'),
+          body: any(named: 'body'),
+          scheduledDate: any(named: 'scheduledDate'),
+          notificationDetails: any(named: 'notificationDetails'),
+          androidScheduleMode: any(named: 'androidScheduleMode'),
+          payload: any(named: 'payload'),
+        ),
+      ).called(1);
     });
 
     test('inicializa o plugin uma vez só, com o ícone do app', () async {

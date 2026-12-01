@@ -20,8 +20,10 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
     FlutterLocalNotificationsPlugin? plugin,
     TargetPlatform? platform,
     this.timeZone = 'America/Recife',
+    DateTime Function()? clock,
   }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
-       _platform = platform ?? defaultTargetPlatform;
+       _platform = platform ?? defaultTargetPlatform,
+       _clock = clock ?? DateTime.now;
 
   /// Ícone monocromático em `android/app/src/main/res/drawable`.
   static const String androidIcon = 'ic_stat_kym';
@@ -31,6 +33,7 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
   final FlutterLocalNotificationsPlugin _plugin;
   final TargetPlatform _platform;
   final String timeZone;
+  final DateTime Function() _clock;
 
   final _opened = StreamController<ReminderTarget>.broadcast();
   Future<void>? _ready;
@@ -89,8 +92,30 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
     for (final request in pending) {
       if (!keep.contains(request.id)) await _plugin.cancel(id: request.id);
     }
+    final now = tz.TZDateTime.from(_clock(), _location);
     for (final reminder in reminders) {
-      await _schedule(reminder);
+      // A lista é montada com a hora local do aparelho, mas o horário vale no
+      // fuso do app: num aparelho em outro fuso (ou se o horário virou no
+      // meio), ele pode já ter passado, e o plugin recusa data no passado.
+      if (!toZoned(reminder.at).isAfter(now)) {
+        developer.log(
+          'lembrete ${reminder.id} no passado, não agendado',
+          name: 'kym.reminders',
+        );
+        continue;
+      }
+      // Um lembrete que falha não impede os seguintes: os antigos já foram
+      // cancelados, e parar aqui deixaria o técnico sem nenhum.
+      try {
+        await _schedule(reminder);
+      } catch (error, stack) {
+        developer.log(
+          'falha ao agendar o lembrete ${reminder.id}',
+          name: 'kym.reminders',
+          error: error,
+          stackTrace: stack,
+        );
+      }
     }
   }
 

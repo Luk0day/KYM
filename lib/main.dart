@@ -54,7 +54,10 @@ Future<void> main() async {
         showGoogleSignIn: Env.showGoogleSignIn,
         preferencesStoreFactory: () =>
             PreferencesKeyValueStore(SharedPreferencesAsync()),
-        reminderNotificationsFactory: LocalNotificationsReminderScheduler.new,
+        // Lambda, não tear-off: o Modular tentaria injetar os parâmetros
+        // opcionais (como o relógio) e quebraria.
+        reminderNotificationsFactory: () =>
+            LocalNotificationsReminderScheduler(),
       ),
       child: const KymApp(),
     ),
