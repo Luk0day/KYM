@@ -1,3 +1,5 @@
+import 'sync_conflict_notice.dart';
+
 /// Situação da sincronização mostrada no indicador (B21).
 enum SyncPhase {
   /// Sem sincronização neste modo do app (modo fake, só com o seed local).
@@ -20,6 +22,10 @@ enum SyncPhase {
 
   /// Itens recusados pelo servidor ou erro na baixada.
   failed,
+
+  /// Alterações locais descartadas por conflito que o usuário ainda não viu
+  /// (B22).
+  conflict,
 }
 
 class SyncStatus {
@@ -29,6 +35,7 @@ class SyncStatus {
     this.failedCount = 0,
     this.lastSuccessAt,
     this.pullFailed = false,
+    this.conflicts = const [],
   });
 
   static const unavailable = SyncStatus(phase: SyncPhase.unavailable);
@@ -48,6 +55,10 @@ class SyncStatus {
   /// A última baixada parou com erro do servidor.
   final bool pullFailed;
 
+  /// Avisos de conflito ainda não vistos, do mais novo ao mais antigo. O
+  /// resumo os mostra em qualquer fase.
+  final List<SyncConflictNotice> conflicts;
+
   @override
   bool operator ==(Object other) =>
       other is SyncStatus &&
@@ -55,14 +66,30 @@ class SyncStatus {
       other.pendingCount == pendingCount &&
       other.failedCount == failedCount &&
       other.lastSuccessAt == lastSuccessAt &&
-      other.pullFailed == pullFailed;
+      other.pullFailed == pullFailed &&
+      _sameList(other.conflicts, conflicts);
 
   @override
-  int get hashCode =>
-      Object.hash(phase, pendingCount, failedCount, lastSuccessAt, pullFailed);
+  int get hashCode => Object.hash(
+        phase,
+        pendingCount,
+        failedCount,
+        lastSuccessAt,
+        pullFailed,
+        Object.hashAll(conflicts),
+      );
 
   @override
   String toString() => 'SyncStatus(${phase.name}, pending: $pendingCount, '
       'failed: $failedCount, lastSuccessAt: $lastSuccessAt, '
-      'pullFailed: $pullFailed)';
+      'pullFailed: $pullFailed, conflicts: ${conflicts.length})';
+
+  static bool _sameList<T>(List<T> a, List<T> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }

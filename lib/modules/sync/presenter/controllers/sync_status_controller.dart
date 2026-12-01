@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
 
 import '../../domain/entities/sync_status.dart';
+import '../../domain/usecases/dismiss_sync_conflicts.dart';
 import '../../domain/usecases/retry_sync.dart';
 import '../../domain/usecases/sync_on_reconnect.dart';
 import '../../domain/usecases/watch_sync_status.dart';
@@ -14,8 +15,9 @@ class SyncStatusController extends ChangeNotifier {
   SyncStatusController(
     WatchSyncStatus watch,
     this._reconnect,
-    this._retry,
-  ) {
+    this._retry, {
+    this._dismissConflicts,
+  }) {
     _subscription = watch().listen(
       _update,
       onError: (Object error, StackTrace stack) => developer.log(
@@ -32,10 +34,12 @@ class SyncStatusController extends ChangeNotifier {
   SyncStatusController.unavailable()
       : _reconnect = null,
         _retry = null,
+        _dismissConflicts = null,
         _status = SyncStatus.unavailable;
 
   final SyncOnReconnect? _reconnect;
   final RetrySync? _retry;
+  final DismissSyncConflicts? _dismissConflicts;
   StreamSubscription<SyncStatus>? _subscription;
 
   // Modo real: até as fontes emitirem, aguarda (não diz "desligada").
@@ -77,6 +81,24 @@ class SyncStatusController extends ChangeNotifier {
     } finally {
       _retrying = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// "Entendi" dos avisos de conflito (B22). Retorna `false` se deu erro.
+  Future<bool> dismissConflicts() async {
+    final dismiss = _dismissConflicts;
+    if (dismiss == null) return false;
+    try {
+      await dismiss();
+      return true;
+    } catch (error, stack) {
+      developer.log(
+        'falha ao dispensar os avisos de conflito',
+        name: 'kym.sync',
+        error: error,
+        stackTrace: stack,
+      );
+      return false;
     }
   }
 

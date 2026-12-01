@@ -13,7 +13,10 @@ import '../auth/domain/entities/user_role.dart';
 import '../auth/domain/entities/user_role_permissions.dart';
 import '../auth/presenter/controllers/session_controller.dart';
 import '../auth/presenter/guards/role_guard.dart';
-import '../auth/presenter/utils/user_role_label.dart';
+import '../dashboard/domain/usecases/build_dashboard.dart';
+import '../dashboard/domain/usecases/build_done_by_week.dart';
+import '../dashboard/presenter/controllers/dashboard_controller.dart';
+import '../dashboard/presenter/pages/dashboard_page.dart';
 import '../equipment/presenter/controllers/equipment_detail_controller.dart';
 import '../equipment/presenter/controllers/equipment_list_controller.dart';
 import '../equipment/domain/repositories/equipment_repository.dart';
@@ -267,15 +270,34 @@ class HomeModule extends Module {
           ..route(
             HomeRoutes.painelPath,
             guards: [_guard(AppDestination.painel)],
-            child: (context, _) {
-              final user = inject<SessionController>().user;
-              final name = user?.displayName ?? user?.email ?? '';
-              return TabPlaceholderPage(
-                title: 'Olá, ${name.split(' ').first}',
-                subtitle: user?.role.label,
-                action: _syncBadge(),
+            provide: (scoped) {
+              scoped.addChangeNotifier<DashboardController>(
+                (
+                  WatchAgenda watch,
+                  BuildDashboard build,
+                  BuildDoneByWeek doneByWeek,
+                  AgendaClock clock,
+                ) => DashboardController(
+                  watch,
+                  build,
+                  doneByWeek,
+                  _currentUser(),
+                  clock: clock.now,
+                ),
               );
             },
+            child: (context, _) => DashboardPage(
+              controller: context.read<DashboardController>(),
+              syncIndicator: _syncBadge(),
+              onOpenAgenda: (filter) {
+                inject<AgendaFilterMemory>().write(
+                  _currentUser().id,
+                  filter,
+                  inject<AgendaClock>().now(),
+                );
+                context.navigate(HomeRoutes.agenda);
+              },
+            ),
           )
           ..route(
             HomeRoutes.lojasPath,
