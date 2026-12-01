@@ -15,6 +15,14 @@ import '../../domain/rules/maintenance_record_rules.dart';
 import '../controllers/maintenance_record_controller.dart';
 
 const String concludeLabel = 'Concluir e coletar assinatura';
+const String checklistPreparingMessage = 'Preparando o checklist…';
+const String checklistStartFailedMessage =
+    'Não foi possível preparar o checklist.';
+const String checklistFromServerMessage =
+    'Esta ordem foi iniciada em outro aparelho. O checklist aparece aqui '
+    'depois da sincronização.';
+const String checklistReadOnlyMessage =
+    'O checklist aparece quando o técnico inicia a ordem.';
 const String recordNotFoundMessage =
     'Ordem não encontrada. Ela pode ter sido removida ou não estar mais '
     'atribuída a você.';
@@ -190,6 +198,8 @@ class _MaintenanceRecordPageState extends State<MaintenanceRecordPage> {
                   record: record,
                   enabled: readOnly == null,
                   onToggle: _controller.toggle,
+                  startFailed: _controller.startFailed,
+                  onRetryStart: _controller.retryStart,
                 ),
                 const SizedBox(height: 28),
                 _SectionTitle(title: 'Observações'),
@@ -342,11 +352,24 @@ class _ChecklistSection extends StatelessWidget {
     required this.record,
     required this.enabled,
     required this.onToggle,
+    required this.startFailed,
+    required this.onRetryStart,
   });
 
   final MaintenanceRecord record;
   final bool enabled;
   final Future<void> Function(String itemId, bool done) onToggle;
+  final bool startFailed;
+  final VoidCallback onRetryStart;
+
+  /// Por que ainda não há itens.
+  String get _emptyMessage {
+    if (!enabled) return checklistReadOnlyMessage;
+    if (startFailed) return checklistStartFailedMessage;
+    return MaintenanceRecordRules.needsStart(record.order)
+        ? checklistPreparingMessage
+        : checklistFromServerMessage;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -379,14 +402,20 @@ class _ChecklistSection extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 12),
-        if (items.isEmpty)
+        if (items.isEmpty) ...[
           Text(
-            enabled
-                ? 'Preparando o checklist…'
-                : 'O checklist aparece quando o técnico inicia a ordem.',
+            _emptyMessage,
             style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
-          )
-        else
+          ),
+          if (enabled && startFailed) ...[
+            const SizedBox(height: 12),
+            KymButton(
+              label: 'Tentar de novo',
+              variant: KymButtonVariant.secondary,
+              onPressed: onRetryStart,
+            ),
+          ],
+        ] else
           Material(
             color: AppColors.surface,
             clipBehavior: Clip.antiAlias,

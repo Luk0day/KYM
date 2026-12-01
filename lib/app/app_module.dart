@@ -23,10 +23,12 @@ import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
 import '../modules/stores/infra/datasources/store_assignment_remote_datasource.dart';
+import '../modules/stores/infra/datasources/store_code_remote_datasource.dart';
 import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
 import '../modules/sync/domain/services/connectivity_monitor.dart';
 import '../modules/sync/domain/services/sync_gateway.dart';
+import '../modules/sync/domain/usecases/dismiss_sync_conflicts.dart';
 import '../modules/sync/domain/usecases/retry_sync.dart';
 import '../modules/sync/domain/usecases/sync_on_reconnect.dart';
 import '../modules/sync/domain/usecases/watch_sync_status.dart';
@@ -45,6 +47,7 @@ import 'database/daos/maintenance_orders_dao.dart';
 import 'database/daos/outbox_dao.dart';
 import 'database/daos/photos_dao.dart';
 import 'database/daos/stores_dao.dart';
+import 'database/daos/sync_conflicts_dao.dart';
 import 'storage/key_value_store.dart';
 import 'sync/sync_service.dart';
 
@@ -61,6 +64,7 @@ class AppModule extends Module {
     this.recoveryStoreFactory,
     this.photoCaptureFactory,
     this.storeAssignmentDataSourceFactory,
+    this.storeCodeDataSourceFactory,
     TechnicianDataSource Function()? technicianDataSourceFactory,
     this.showGoogleSignIn = true,
     ConnectivityMonitor Function()? connectivityMonitorFactory,
@@ -94,6 +98,10 @@ class AppModule extends Module {
   final StoreAssignmentRemoteDataSource Function()?
       storeAssignmentDataSourceFactory;
 
+  /// Conferência do código de loja no servidor (B29). Nula nos testes e no
+  /// modo fake: o código é conferido só no aparelho.
+  final StoreCodeRemoteDataSource? Function()? storeCodeDataSourceFactory;
+
   /// Lista de técnicos por loja (B44), lida online do Supabase.
   final TechnicianDataSource Function() technicianDataSourceFactory;
 
@@ -112,7 +120,8 @@ class AppModule extends Module {
         // Indicador de sync (B21): estado global, um só no app.
         ..addLazySingleton<ConnectivityMonitor>(connectivityMonitorFactory)
         ..addLazySingleton<SyncGateway>(
-          (OutboxDao outbox) => SyncGatewayImpl(outbox, sync),
+          (OutboxDao outbox, SyncConflictsDao conflicts, PhotosDao photos) =>
+              SyncGatewayImpl(outbox, sync, conflicts, photos),
         )
         ..addLazySingleton<WatchSyncStatus>(
           (ConnectivityMonitor monitor, SyncGateway gateway) =>
@@ -123,9 +132,20 @@ class AppModule extends Module {
               SyncOnReconnect(monitor, gateway),
         )
         ..addLazySingleton<RetrySync>(RetrySync.new)
+        ..addLazySingleton<DismissSyncConflicts>(DismissSyncConflicts.new)
         ..addLazySingleton<SyncStatusController>(
-          (WatchSyncStatus watch, SyncOnReconnect reconnect, RetrySync retry) =>
-              SyncStatusController(watch, reconnect, retry),
+          (
+            WatchSyncStatus watch,
+            SyncOnReconnect reconnect,
+            RetrySync retry,
+            DismissSyncConflicts dismiss,
+          ) =>
+              SyncStatusController(
+                watch,
+                reconnect,
+                retry,
+                dismissConflicts: dismiss,
+              ),
         );
     } else {
       // Modo fake: sem sincronização, o indicador fica neutro.
@@ -147,6 +167,9 @@ class AppModule extends Module {
       ..addLazySingleton<OutboxDao>((AppDatabase db) => db.outboxDao)
       ..addLazySingleton<ChecklistItemsDao>(
         (AppDatabase db) => db.checklistItemsDao,
+      )
+      ..addLazySingleton<SyncConflictsDao>(
+        (AppDatabase db) => db.syncConflictsDao,
       )
       // Repositórios local-first: as telas leem sempre do Drift.
       ..addLazySingleton<StoreRepository>(StoreRepositoryImpl.new)
@@ -180,6 +203,7 @@ class AppModule extends Module {
         StoresModule(
           syncService: sync,
           assignmentDataSourceFactory: storeAssignmentDataSourceFactory,
+          codeDataSourceFactory: storeCodeDataSourceFactory,
         ),
       )
       ..module(PhotosModule(captureFactory: photoCaptureFactory))

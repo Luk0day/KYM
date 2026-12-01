@@ -40,8 +40,9 @@ class PullResult {
 /// - O pull incremental recomeça um pouco antes da marca ([overlap]), para
 ///   pegar linhas gravadas por transações que terminaram depois de outras mais
 ///   novas. Reprocessar linhas é inofensivo (upsert).
-/// - Registros com operação local ainda não enviada não são sobrescritos (a
-///   regra completa de conflitos fica na B22).
+/// - Registros com operação local ainda não enviada não são sobrescritos: a
+///   versão local vence até ser enviada. Se o envio der conflito (B22), a
+///   próxima baixada da tabela é completa e traz a versão do servidor.
 /// - Exclusões: o servidor não tem exclusão lógica, então o incremental não as
 ///   vê. A reconciliação completa (baixar tudo e apagar o que sumiu) roda no
 ///   primeiro pull de cada tabela, quando pedida ("Sincronizar agora", B16),
@@ -154,8 +155,9 @@ class IncrementalPuller {
     return PullResult(written: written, skipped: skipped, deleted: deleted);
   }
 
-  /// Registros com operação na outbox ainda não enviada e os que eles
-  /// precisam para continuar existindo.
+  /// Registros com operação na outbox ainda não enviada, os do rascunho do
+  /// registro de manutenção (B36, que só vai à outbox ao sair da tela) e os
+  /// que eles precisam para continuar existindo.
   Future<_Pending> _pending() async {
     final own = <String>{};
     final parents = <String>{};
@@ -167,6 +169,11 @@ class IncrementalPuller {
         // Payload inválido: protege só o próprio registro.
       }
     }
+    for (final item in await _db.checklistItemsDao.listAllPendingPush()) {
+      own.add(item.id);
+      parents.add(item.orderId);
+    }
+    own.addAll(await _db.maintenanceOrdersDao.listNotesDraftIds());
     final ancestors = await _db.pullDao.ancestorsOf({...own, ...parents});
     return _Pending(own: own, keep: {...own, ...parents, ...ancestors});
   }
@@ -187,7 +194,7 @@ class _Pending {
   const _Pending({required this.own, required this.keep});
 
   /// Registros com operação local não enviada: o pull não os sobrescreve
-  /// (a regra completa de conflitos fica na B22).
+  /// (B22: a versão local vence até ser enviada).
   final Set<String> own;
 
   /// O que a reconciliação não apaga: [own] mais os registros pai e avós

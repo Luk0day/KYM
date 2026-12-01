@@ -14,11 +14,13 @@ import 'domain/usecases/refresh_stores.dart';
 import 'domain/usecases/save_store.dart';
 import 'domain/usecases/save_store_assignments.dart';
 import 'domain/usecases/set_store_active.dart';
+import 'domain/usecases/watch_store_code_rejected.dart';
 import 'domain/usecases/watch_store_detail.dart';
 import 'domain/usecases/watch_stores.dart';
 import 'external/datasources/drift_store_local_datasource.dart';
 import 'infra/datasources/fake_store_assignment_datasource.dart';
 import 'infra/datasources/store_assignment_remote_datasource.dart';
+import 'infra/datasources/store_code_remote_datasource.dart';
 import 'infra/datasources/store_local_datasource.dart';
 import 'infra/repositories/store_assignment_repository_impl.dart';
 import 'infra/repositories/store_list_repository_impl.dart';
@@ -29,7 +31,11 @@ import 'infra/services/sync_service_store_sync_trigger.dart';
 /// Dependências das telas de lojas (as rotas ficam na casca, no
 /// `HomeModule`). Exige o `AppDatabase` e os DAOs registrados no `AppModule`.
 class StoresModule extends Module {
-  StoresModule({this.syncService, this.assignmentDataSourceFactory});
+  StoresModule({
+    this.syncService,
+    this.assignmentDataSourceFactory,
+    this.codeDataSourceFactory,
+  });
 
   /// Sincronização do app (B19/B20). Nula no modo fake, que não sincroniza:
   /// aí a tela não afirma que os dados estão em dia.
@@ -38,6 +44,10 @@ class StoresModule extends Module {
   /// Leitura online das atribuições (B29). Sem ela, usa as contas do modo
   /// fake, como nos testes.
   final StoreAssignmentRemoteDataSource Function()? assignmentDataSourceFactory;
+
+  /// Conferência do código da loja no servidor (B29). Sem ela, ou se devolver
+  /// nulo (modo fake), o código é conferido só no aparelho.
+  final StoreCodeRemoteDataSource? Function()? codeDataSourceFactory;
 
   @override
   void register(ModularContext c) {
@@ -60,13 +70,16 @@ class StoresModule extends Module {
           stores,
           outbox,
           idGenerator: () => const Uuid().v4(),
+          codeRemote: codeDataSourceFactory?.call(),
         ),
       )
+      ..addLazySingleton<WatchStoreCodeRejected>(WatchStoreCodeRejected.new)
       ..addLazySingleton<StoreAssignmentRemoteDataSource>(
         assignmentDataSourceFactory ?? () => FakeStoreAssignmentDataSource(),
       )
       ..addLazySingleton<StoreAssignmentRepository>(
-        StoreAssignmentRepositoryImpl.new,
+        (StoreAssignmentRemoteDataSource remote, OutboxDao outbox) =>
+            StoreAssignmentRepositoryImpl(remote, outbox),
       )
       ..addLazySingleton<SaveStore>(SaveStore.new)
       ..addLazySingleton<SetStoreActive>(SetStoreActive.new)

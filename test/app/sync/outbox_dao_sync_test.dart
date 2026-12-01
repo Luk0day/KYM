@@ -253,7 +253,7 @@ void main() {
     expect(items.map((e) => e.id), [first, second]);
   });
 
-  test('migração v1 → v4 mantém a fila e as lojas e cria o SyncState',
+  test('migração v1 → última mantém fila, lojas e fotos e cria as tabelas novas',
       () async {
     final legacy = AppDatabase.forTesting(
       NativeDatabase.memory(
@@ -312,6 +312,55 @@ void main() {
               (operation, entity, entity_id, payload, status, created_at)
             VALUES ('insert', 'photo', 'p1', '{}', 'pending', 1763000000);
           ''');
+          raw.execute('''
+            CREATE TABLE maintenance_orders (
+              id TEXT NOT NULL PRIMARY KEY,
+              equipment_id TEXT NOT NULL REFERENCES equipment (id) ON DELETE CASCADE,
+              store_id TEXT NOT NULL REFERENCES stores (id) ON DELETE CASCADE,
+              type TEXT NOT NULL,
+              status TEXT NOT NULL,
+              description TEXT NULL,
+              notes TEXT NULL,
+              scheduled_for INTEGER NULL,
+              opened_by TEXT NULL,
+              assigned_to TEXT NULL,
+              started_at INTEGER NULL,
+              completed_at INTEGER NULL,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              synced_at INTEGER NULL
+            );
+          ''');
+          raw.execute('''
+            CREATE TABLE photos (
+              id TEXT NOT NULL PRIMARY KEY,
+              order_id TEXT NOT NULL REFERENCES maintenance_orders (id) ON DELETE CASCADE,
+              storage_path TEXT NOT NULL,
+              local_path TEXT NULL,
+              kind TEXT NOT NULL,
+              taken_at INTEGER NOT NULL,
+              created_by TEXT NULL,
+              upload_status TEXT NOT NULL,
+              synced_at INTEGER NULL
+            );
+          ''');
+          raw.execute('''
+            INSERT INTO equipment (id, store_id, name, qr_token, created_at)
+            VALUES ('e1', 's1', 'Freezer', 'qr-e1', 1763000000);
+          ''');
+          raw.execute('''
+            INSERT INTO maintenance_orders
+              (id, equipment_id, store_id, type, status, created_at, updated_at)
+            VALUES ('o1', 'e1', 's1', 'corretiva', 'aberta', 1763000000,
+                    1763000000);
+          ''');
+          raw.execute('''
+            INSERT INTO photos
+              (id, order_id, storage_path, local_path, kind, taken_at,
+               upload_status)
+            VALUES ('p1', 'o1', 'orders/o1/p1.jpg', '/fotos/p1.jpg', 'depois',
+                    1763000000, 'pending');
+          ''');
           raw.execute('PRAGMA user_version = 1;');
         },
       ),
@@ -338,5 +387,13 @@ void main() {
       (await legacy.pullDao.stateFor('stores'))!.cursor,
       '2026-11-18T10:00:00.000Z',
     );
+
+    // v5 (B23): as fotos ganham as colunas das novas tentativas do envio.
+    final photo = await legacy.photosDao.findById('p1');
+    expect(photo!.localPath, '/fotos/p1.jpg');
+    expect(photo.uploadAttempts, 0);
+    expect(photo.uploadError, isNull);
+    // v4 (B22): tabela de avisos de conflito.
+    expect(await legacy.syncConflictsDao.watchActive().first, isEmpty);
   });
 }

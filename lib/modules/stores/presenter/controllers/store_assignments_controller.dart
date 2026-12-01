@@ -33,7 +33,9 @@ class StoreAssignmentsController extends ChangeNotifier {
   List<AssignableUser> _users = const [];
   Set<String> _assigned = const {};
   Set<String> _selected = {};
+  Set<String> _failed = const {};
   bool _saving = false;
+  bool _discarded = false;
   bool _saveFailed = false;
   bool _disposed = false;
 
@@ -46,6 +48,19 @@ class StoreAssignmentsController extends ChangeNotifier {
       _users.where((u) => u.role == role).toList();
 
   bool isSelected(String userId) => _selected.contains(userId);
+
+  /// A última alteração de [userId] nesta loja não subiu e não vai subir
+  /// sozinha; a marcação mostra o que está no servidor.
+  bool hasFailed(String userId) => _failed.contains(userId);
+
+  /// Nomes de quem tem alteração que não subiu, na ordem da lista.
+  List<String> get failedNames => [
+    for (final u in _users)
+      if (_failed.contains(u.id)) u.name.isEmpty ? 'Sem nome' : u.name,
+  ];
+
+  /// O último [save] só descartou alterações que não subiram.
+  bool get discardedFailed => _discarded;
 
   bool get isDirty =>
       _status == StoreAssignmentsStatus.ready &&
@@ -71,6 +86,7 @@ class StoreAssignmentsController extends ChangeNotifier {
       _users = result.users;
       _assigned = {...result.assignedIds};
       _selected = {...result.assignedIds};
+      _failed = {...result.failedIds};
       _status = StoreAssignmentsStatus.ready;
     } on StoreAssignmentsException catch (e) {
       _status = e.failure == StoreAssignmentsFailure.offline
@@ -104,15 +120,20 @@ class StoreAssignmentsController extends ChangeNotifier {
     if (id == null || userId == null || _saving) return null;
     _saving = true;
     _saveFailed = false;
+    _discarded = false;
     _notify();
     try {
+      final hadFailed = _failed.isNotEmpty;
       final changes = await _save(
         id,
         previous: _assigned,
         selected: _selected,
         actorId: userId,
+        discardFailed: hadFailed,
       );
       _assigned = {..._selected};
+      _failed = const {};
+      _discarded = hadFailed && changes == 0;
       return changes;
     } catch (_) {
       _saveFailed = true;

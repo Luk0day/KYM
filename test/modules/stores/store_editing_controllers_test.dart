@@ -11,6 +11,7 @@ import 'package:kym/modules/stores/domain/usecases/load_store_assignments.dart';
 import 'package:kym/modules/stores/domain/usecases/save_store.dart';
 import 'package:kym/modules/stores/domain/usecases/save_store_assignments.dart';
 import 'package:kym/modules/stores/domain/usecases/set_store_active.dart';
+import 'package:kym/modules/stores/domain/usecases/watch_store_code_rejected.dart';
 import 'package:kym/modules/stores/domain/usecases/watch_store_detail.dart';
 import 'package:kym/modules/stores/domain/rules/store_rules.dart';
 import 'package:kym/modules/stores/presenter/controllers/store_assignments_controller.dart';
@@ -26,6 +27,8 @@ class _MockWatchStore extends Mock implements WatchStoreDetail {}
 class _MockSaveStore extends Mock implements SaveStore {}
 
 class _MockSetActive extends Mock implements SetStoreActive {}
+
+class _MockWatchRejected extends Mock implements WatchStoreCodeRejected {}
 
 class _MockLoad extends Mock implements LoadStoreAssignments {}
 
@@ -81,17 +84,21 @@ void main() {
     late _MockWatchStore watch;
     late _MockSaveStore save;
     late _MockSetActive setActive;
+    late _MockWatchRejected rejected;
     late StoreFormController controller;
 
     setUp(() {
       watch = _MockWatchStore();
       save = _MockSaveStore();
       setActive = _MockSetActive();
+      rejected = _MockWatchRejected();
+      when(() => rejected(any())).thenAnswer((_) => Stream.value(false));
       controller = StoreFormController(
         watch,
         save,
         setActive,
         sessionFor(UserRole.gestor),
+        rejected,
       );
     });
 
@@ -110,6 +117,22 @@ void main() {
       controller.name.text = 'Outra';
       expect(controller.isDirty, isTrue);
     });
+
+    test(
+      'código recusado pelo servidor abre o formulário apontando o campo',
+      () async {
+        when(() => watch('s1')).thenAnswer((_) => Stream.value(_store()));
+        when(() => rejected('s1')).thenAnswer((_) => Stream.value(true));
+
+        await controller.load('s1');
+
+        expect(controller.status, StoreFormStatus.ready);
+        expect(controller.errors, {
+          StoreField.code: storeCodeRejectedByServer,
+        });
+        expect(controller.isDirty, isFalse);
+      },
+    );
 
     test('loja inexistente e erro ao carregar', () async {
       when(() => watch('nope')).thenAnswer((_) => Stream.value(null));
@@ -249,6 +272,7 @@ void main() {
           previous: any(named: 'previous'),
           selected: any(named: 'selected'),
           actorId: any(named: 'actorId'),
+          discardFailed: any(named: 'discardFailed'),
         ),
       ).thenAnswer((_) async => 2);
 
@@ -266,10 +290,58 @@ void main() {
 
       expect(await controller.save(), 2);
       verify(
-        () => save('s1', previous: {'t1'}, selected: {'l1'}, actorId: 'user-1'),
+        () => save(
+          's1',
+          previous: {'t1'},
+          selected: {'l1'},
+          actorId: 'user-1',
+          discardFailed: false,
+        ),
       ).called(1);
       expect(controller.isDirty, isFalse);
+      expect(controller.discardedFailed, isFalse);
     });
+
+    test(
+      'alteração que não subiu aparece e salvar de novo a descarta',
+      () async {
+        when(() => load('s1')).thenAnswer(
+          (_) async => const StoreAssignments(
+            users: users,
+            assignedIds: {'t1'},
+            failedIds: {'t1'},
+          ),
+        );
+        when(
+          () => save(
+            's1',
+            previous: any(named: 'previous'),
+            selected: any(named: 'selected'),
+            actorId: any(named: 'actorId'),
+            discardFailed: any(named: 'discardFailed'),
+          ),
+        ).thenAnswer((_) async => 0);
+
+        await controller.load('s1');
+        expect(controller.hasFailed('t1'), isTrue);
+        expect(controller.hasFailed('l1'), isFalse);
+        expect(controller.failedNames, ['Ana']);
+
+        // Sem mexer na lista: salvar só descarta o que falhou.
+        expect(await controller.save(), 0);
+        verify(
+          () => save(
+            's1',
+            previous: {'t1'},
+            selected: {'t1'},
+            actorId: 'user-1',
+            discardFailed: true,
+          ),
+        ).called(1);
+        expect(controller.discardedFailed, isTrue);
+        expect(controller.failedNames, isEmpty);
+      },
+    );
 
     test('sem internet, erro do servidor e loja inexistente', () async {
       when(() => load('s1')).thenThrow(
@@ -299,6 +371,7 @@ void main() {
           previous: any(named: 'previous'),
           selected: any(named: 'selected'),
           actorId: any(named: 'actorId'),
+          discardFailed: any(named: 'discardFailed'),
         ),
       ).thenThrow(StateError('x'));
       await controller.load('s1');

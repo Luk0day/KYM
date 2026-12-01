@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../auth/domain/entities/authenticated_user.dart';
 import '../../../auth/presenter/controllers/session_controller.dart';
 import '../../domain/entities/maintenance_record.dart';
 import '../../domain/rules/maintenance_record_rules.dart';
@@ -45,7 +46,13 @@ class MaintenanceRecordController extends ChangeNotifier {
   String _savedNotes = '';
   bool _notesLoaded = false;
   bool _startRequested = false;
+  bool _startFailed = false;
   bool _actionFailed = false;
+
+  /// Quem abriu o registro. Guardado no [load]: ao sair da conta, a sessão
+  /// fica sem usuário antes do [dispose], que ainda precisa saber de quem é
+  /// o rascunho para enfileirá-lo.
+  AuthenticatedUser? _user;
   bool _filling = false;
   bool _disposed = false;
 
@@ -56,10 +63,13 @@ class MaintenanceRecordController extends ChangeNotifier {
   /// certo).
   bool get actionFailed => _actionFailed;
 
+  /// Iniciar a ordem (e criar o checklist) falhou; [retryStart] tenta de novo.
+  bool get startFailed => _startFailed;
+
   ReadOnlyReason? get readOnlyReason {
     final record = _record;
     if (record == null) return null;
-    final user = _session.user;
+    final user = _user ?? _session.user;
     return MaintenanceRecordRules.readOnlyReason(
       record.order,
       userId: user?.id,
@@ -81,14 +91,25 @@ class MaintenanceRecordController extends ChangeNotifier {
   void load(String orderId) {
     if (_subscription != null && _orderId == orderId) return;
     _orderId = orderId;
+    _user = _session.user;
     _subscribe();
   }
 
   void retry() {
     if (_orderId == null) return;
+    _startFailed = false;
     _status = MaintenanceRecordStatus.loading;
     _notify();
     _subscribe();
+  }
+
+  /// Tenta de novo iniciar a ordem depois de uma falha.
+  void retryStart() {
+    final record = _record;
+    if (!_startFailed || record == null) return;
+    _startFailed = false;
+    _notify();
+    _startIfNeeded(record);
   }
 
   Future<void> toggle(String itemId, bool done) async {
@@ -101,7 +122,7 @@ class MaintenanceRecordController extends ChangeNotifier {
   Future<void> flush() async {
     _notesTimer?.cancel();
     final orderId = _orderId;
-    final userId = _session.user?.id;
+    final userId = _user?.id;
     if (orderId == null || userId == null || isReadOnly) return;
     await _guard(() async {
       await _persistNotes(orderId, notes.text);
@@ -136,12 +157,23 @@ class MaintenanceRecordController extends ChangeNotifier {
     );
   }
 
-  /// Abrir pela primeira vez inicia a ordem e cria o checklist.
+  /// Abrir pela primeira vez inicia a ordem e cria o checklist. Se falhar,
+  /// a tela oferece tentar de novo ([retryStart]) em vez de ficar esperando.
   void _startIfNeeded(MaintenanceRecord record) {
-    final user = _session.user;
-    if (_startRequested || user == null || readOnlyReason != null) return;
+    final user = _user;
+    if (_startRequested || _startFailed || user == null) return;
+    if (readOnlyReason != null) return;
     _startRequested = true;
-    unawaited(_guard(() => _start(record, userId: user.id, role: user.role)));
+    unawaited(() async {
+      final ok = await _guard(
+        () => _start(record, userId: user.id, role: user.role),
+      );
+      if (!ok && !_disposed) {
+        _startRequested = false;
+        _startFailed = true;
+        _notify();
+      }
+    }());
   }
 
   void _onNotesEdited() {
@@ -162,13 +194,15 @@ class MaintenanceRecordController extends ChangeNotifier {
     _savedNotes = text;
   }
 
-  Future<void> _guard(Future<void> Function() action) async {
+  /// Devolve se deu certo.
+  Future<bool> _guard(Future<void> Function() action) async {
     try {
       await action();
       if (_actionFailed) {
         _actionFailed = false;
         _notify();
       }
+      return true;
     } catch (error, stack) {
       developer.log(
         'falha ao gravar o registro',
@@ -178,6 +212,7 @@ class MaintenanceRecordController extends ChangeNotifier {
       );
       _actionFailed = true;
       _notify();
+      return false;
     }
   }
 
@@ -188,10 +223,11 @@ class MaintenanceRecordController extends ChangeNotifier {
   @override
   void dispose() {
     // A tela pode sair sem passar pelo voltar (troca de aba, sessão
-    // encerrada): o rascunho ainda é gravado e enfileirado.
+    // encerrada): o rascunho ainda é gravado e enfileirado, em nome de quem
+    // abriu o registro (a sessão pode já estar vazia).
     final pendingNotes = notes.text;
     final orderId = _orderId;
-    final userId = _session.user?.id;
+    final userId = _user?.id;
     final editable = !isReadOnly;
     _disposed = true;
     _notesTimer?.cancel();

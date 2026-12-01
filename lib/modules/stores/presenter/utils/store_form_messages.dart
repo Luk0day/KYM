@@ -14,6 +14,9 @@ const String storeSavedMessage =
 const String storeCoordinatesHint =
     'Opcional. Use ponto ou vírgula, por exemplo -8,0631.';
 const String storeInvalidNumber = 'Digite um número, por exemplo -8,0631.';
+const String storeCodeRejectedByServer =
+    'Este código já é de outra loja no servidor e a loja não foi enviada. '
+    'Troque o código e salve.';
 
 const String deactivateStoreLabel = 'Desativar loja';
 const String reactivateStoreLabel = 'Reativar loja';

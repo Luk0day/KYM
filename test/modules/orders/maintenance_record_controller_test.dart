@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/modules/auth/domain/entities/user_role.dart';
+import 'package:kym/modules/auth/presenter/controllers/session_controller.dart';
 import 'package:kym/modules/orders/domain/entities/checklist_item.dart';
 import 'package:kym/modules/orders/domain/entities/maintenance_order.dart';
 import 'package:kym/modules/orders/domain/entities/maintenance_record.dart';
@@ -63,16 +64,18 @@ void main() {
   late _MockSubmit submit;
   late StreamController<MaintenanceRecord?> records;
 
-  MaintenanceRecordController create({UserRole role = UserRole.tecnico}) =>
-      MaintenanceRecordController(
-        watch,
-        start,
-        toggle,
-        saveNotes,
-        submit,
-        sessionFor(role),
-        notesDebounce: const Duration(milliseconds: 50),
-      );
+  MaintenanceRecordController create({
+    UserRole role = UserRole.tecnico,
+    SessionController? session,
+  }) => MaintenanceRecordController(
+    watch,
+    start,
+    toggle,
+    saveNotes,
+    submit,
+    session ?? sessionFor(role),
+    notesDebounce: const Duration(milliseconds: 50),
+  );
 
   setUp(() {
     watch = _MockWatch();
@@ -162,6 +165,61 @@ void main() {
     verify(() => saveNotes('o1', 'Fechou o app')).called(1);
     verify(() => submit('o1', actorId: 'user-1')).called(1);
   });
+
+  test(
+    'sair da conta com o registro aberto ainda enfileira o rascunho',
+    () async {
+      final session = sessionFor(UserRole.tecnico);
+      final controller = create(session: session)..load('o1');
+      records.add(_record());
+      await pumpEventQueue();
+      controller.notes.text = 'Saiu da conta';
+
+      // O logout esvazia a sessão antes de a tela ser descartada.
+      await session.signOut();
+      expect(session.user, isNull);
+      controller.dispose();
+      await pumpEventQueue();
+
+      verify(() => saveNotes('o1', 'Saiu da conta')).called(1);
+      verify(() => submit('o1', actorId: 'user-1')).called(1);
+    },
+  );
+
+  test(
+    'início que falha oferece tentar de novo, sem repetir sozinho',
+    () async {
+      var calls = 0;
+      when(
+        () => start(
+          any(),
+          userId: any(named: 'userId'),
+          role: any(named: 'role'),
+        ),
+      ).thenAnswer((_) async {
+        calls++;
+        if (calls == 1) throw StateError('disco cheio');
+        return true;
+      });
+      final controller = create()..load('o1');
+
+      records.add(_record(status: OrderStatus.aberta));
+      await pumpEventQueue();
+      expect(controller.startFailed, isTrue);
+
+      // Outra emissão do banco não tenta de novo por conta própria.
+      records.add(_record(status: OrderStatus.aberta, notes: 'x'));
+      await pumpEventQueue();
+      expect(calls, 1);
+
+      controller.retryStart();
+      await pumpEventQueue();
+      expect(calls, 2);
+      expect(controller.startFailed, isFalse);
+      expect(controller.actionFailed, isFalse);
+      controller.dispose();
+    },
+  );
 
   test('marcar item repassa; falha mostra o aviso até dar certo', () async {
     final controller = create()..load('o1');

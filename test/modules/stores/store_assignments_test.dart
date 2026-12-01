@@ -73,6 +73,21 @@ void main() {
       );
     });
 
+    test('com alterações que falharam, grava mesmo sem diferença', () async {
+      final changes = await SaveStoreAssignments(repository)(
+        's1',
+        previous: {'a'},
+        selected: {'a'},
+        actorId: 'g',
+        discardFailed: true,
+      );
+
+      expect(changes, 0);
+      verify(
+        () => repository.save('s1', added: {}, removed: {}, actorId: 'g'),
+      ).called(1);
+    });
+
     test('LoadStoreAssignments repassa ao repositório', () async {
       const result = StoreAssignments(users: [], assignedIds: {});
       when(() => repository.load('s1')).thenAnswer((_) async => result);
@@ -159,6 +174,121 @@ void main() {
       }
       expect((await repository.load('s1')).assignedIds, {'fake-tecnico-id'});
     });
+
+    Future<void> exhaust(String entityId) async {
+      final entry = (await db.outboxDao.listUnsent(
+        local.OutboxEntity.storeAssignment,
+      )).firstWhere((e) => e.entityId == entityId);
+      for (var i = 0; i < 5; i++) {
+        await db.outboxDao.markFailed(entry.id, '[42501] RLS');
+      }
+    }
+
+    test(
+      'o que esgotou as tentativas não conta: vale o servidor e fica marcado',
+      () async {
+        // Remoção do técnico e inclusão do lojista falharam de vez.
+        await repository.save(
+          's1',
+          added: {'fake-lojista-id'},
+          removed: {'fake-tecnico-id'},
+          actorId: 'g',
+        );
+        await exhaust('s1:fake-tecnico-id');
+        await exhaust('s1:fake-lojista-id');
+
+        final result = await repository.load('s1');
+
+        // No servidor o técnico continua com acesso e o lojista não tem.
+        expect(result.assignedIds, {'fake-tecnico-id'});
+        expect(result.failedIds, {'fake-tecnico-id', 'fake-lojista-id'});
+      },
+    );
+
+    test('falha com tentativas sobrando ainda vale por cima', () async {
+      await repository.save(
+        's1',
+        added: {'fake-lojista-id'},
+        removed: {},
+        actorId: 'g',
+      );
+      final entry = (await db.outboxDao.listPending()).single;
+      await db.outboxDao.markFailed(entry.id, 'erro');
+
+      final result = await repository.load('s1');
+
+      expect(result.assignedIds, contains('fake-lojista-id'));
+      expect(result.failedIds, isEmpty);
+    });
+
+    test(
+      'alteração presa atrás de uma que esgotou também não conta',
+      () async {
+        // Inclui e depois remove o lojista; a inclusão esgota e a remoção
+        // fica presa atrás dela na fila.
+        await repository.save(
+          's1',
+          added: {'fake-lojista-id'},
+          removed: {},
+          actorId: 'g',
+        );
+        await repository.save(
+          's1',
+          added: {},
+          removed: {'fake-lojista-id'},
+          actorId: 'g',
+        );
+        final first = (await db.outboxDao.listPending()).first;
+        for (var i = 0; i < 5; i++) {
+          await db.outboxDao.markFailed(first.id, '[42501] RLS');
+        }
+
+        final result = await repository.load('s1');
+        expect(result.failedIds, {'fake-lojista-id'});
+        expect(result.assignedIds, {'fake-tecnico-id'});
+
+        // Salvar de novo tira da fila o item esgotado e o preso.
+        await repository.save('s1', added: {}, removed: {}, actorId: 'g');
+        expect(
+          await db.outboxDao.listUnsent(local.OutboxEntity.storeAssignment),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'salvar de novo descarta o que esgotou só desta loja e destrava a fila',
+      () async {
+        await repository.save(
+          's1',
+          added: {},
+          removed: {'fake-tecnico-id'},
+          actorId: 'g',
+        );
+        await repository.save('s2', added: {'x'}, removed: {}, actorId: 'g');
+        await exhaust('s1:fake-tecnico-id');
+        await exhaust('s2:x');
+
+        // O gestor refaz a remoção.
+        await repository.save(
+          's1',
+          added: {},
+          removed: {'fake-tecnico-id'},
+          actorId: 'g',
+        );
+
+        final unsent = await db.outboxDao.listUnsent(
+          local.OutboxEntity.storeAssignment,
+        );
+        expect(unsent.map((e) => (e.entityId, e.status)), [
+          ('s2:x', local.OutboxStatus.failed),
+          ('s1:fake-tecnico-id', local.OutboxStatus.pending),
+        ]);
+        final result = await repository.load('s1');
+        expect(result.assignedIds, isEmpty);
+        expect(result.failedIds, isEmpty);
+      },
+    );
   });
 
   group('SupabaseStoreAssignmentDataSource', () {

@@ -109,6 +109,51 @@ void main() {
       );
     });
 
+    test('ordem que não volta no update (reatribuída ou apagada) é conflito',
+        () async {
+      respond = (_) async => jsonResponse([], 200);
+
+      await expectLater(
+        dataSource.push(
+          const RemoteOperation(
+            kind: RemoteOperationKind.update,
+            table: 'maintenance_orders',
+            id: 'o1',
+            data: {'status': 'em_andamento'},
+          ),
+        ),
+        throwsA(
+          isA<SyncConflictException>()
+              .having((e) => e.unreachable, 'unreachable', isTrue),
+        ),
+      );
+    });
+
+    test('atualização com condição só vale se a linha ainda a cumpre',
+        () async {
+      respond = (_) async => jsonResponse([], 200);
+
+      // Ordem que o gestor cancelou: o filtro não acha a linha, nada muda
+      // e vale como conflito (a versão do servidor vence).
+      await expectLater(
+        dataSource.push(
+          const RemoteOperation(
+            kind: RemoteOperationKind.update,
+            table: 'maintenance_orders',
+            id: 'o1',
+            data: {'status': 'em_andamento'},
+            onlyIf: {
+              'status': ['aberta', 'agendada'],
+            },
+          ),
+        ),
+        throwsA(isA<SyncConflictException>()),
+      );
+      final query = requests.single.url.queryParameters;
+      expect(query['id'], 'eq.o1');
+      expect(query['status'], 'in.("aberta","agendada")');
+    });
+
     test('atualização sem colunas não chama o servidor', () async {
       await dataSource.push(
         const RemoteOperation(
@@ -358,6 +403,20 @@ void main() {
         expect(classifySyncError(error), isA<SyncServerException>(),
             reason: '$error');
       }
+    });
+
+    test('ordem encerrada (KY409) vira conflito, não falha a repetir', () {
+      final error = classifySyncError(
+        const PostgrestException(
+          message: 'a ordem o1 está concluida',
+          code: 'KY409',
+        ),
+      );
+      expect(error, isA<SyncConflictException>());
+      // A ordem continua visível: só a alteração local é descartada.
+      expect((error as SyncConflictException).unreachable, isFalse);
+      expect(error.code, 'KY409');
+      expect(error.toString(), 'Conflito: a ordem o1 está concluida');
     });
 
     test('mantém o que já é SyncException', () {

@@ -210,28 +210,29 @@ void main() {
       ).called(1);
     });
 
-    test(
-      'StartOrder mantém o started_at já gravado ao completar o checklist',
-      () async {
-        final started = DateTime.utc(2026, 11, 27, 9);
-        await StartOrder(repository, clock: () => _now)(
-          _record(
-            order: _order(status: OrderStatus.emAndamento, startedAt: started),
+    test('StartOrder não cria checklist para ordem já em andamento (veio de '
+        'outro aparelho)', () async {
+      final changed = await StartOrder(repository, clock: () => _now)(
+        _record(
+          order: _order(
+            status: OrderStatus.emAndamento,
+            startedAt: DateTime.utc(2026, 11, 27, 9),
           ),
-          userId: 'tec-1',
-          role: UserRole.tecnico,
-        );
+        ),
+        userId: 'tec-1',
+        role: UserRole.tecnico,
+      );
 
-        verify(
-          () => repository.start(
-            'o1',
-            startedAt: started,
-            checklist: any(named: 'checklist'),
-            actorId: 'tec-1',
-          ),
-        ).called(1);
-      },
-    );
+      expect(changed, isFalse);
+      verifyNever(
+        () => repository.start(
+          any(),
+          startedAt: any(named: 'startedAt'),
+          checklist: any(named: 'checklist'),
+          actorId: any(named: 'actorId'),
+        ),
+      );
+    });
 
     test(
       'StartOrder não faz nada para quem só lê ou ordem já pronta',
@@ -302,7 +303,7 @@ void main() {
       db = local.AppDatabase.forTesting(NativeDatabase.memory());
       repository = MaintenanceRecordRepositoryImpl(
         db,
-        idGenerator: () => 'item-${++nextId}',
+        checklistItemId: (_, _) => 'item-${++nextId}',
         clock: () => _now,
       );
       await db.storesDao.upsert(
@@ -385,6 +386,18 @@ void main() {
         expect(payloadOf(entries.first), {
           'status': 'em_andamento',
           'started_at': '2026-11-28T14:02:00.000Z',
+          '_only_if': {
+            'status': ['aberta', 'agendada', 'em_andamento'],
+          },
+        });
+        // A condição vai como filtro, não como coluna.
+        final startOp = const OutboxMapper().toRemote(entries.first);
+        expect(
+          startOp.data.keys,
+          unorderedEquals(['status', 'started_at', 'id']),
+        );
+        expect(startOp.onlyIf, {
+          'status': ['aberta', 'agendada', 'em_andamento'],
         });
         expect(payloadOf(entries[1]), {
           'id': 'item-1',
@@ -411,6 +424,61 @@ void main() {
       expect(changed, isFalse);
       expect(await repository.watchChecklist('o1').first, hasLength(2));
       expect(await queue(), hasLength(3));
+    });
+
+    test(
+      'ordem já em andamento não ganha outro checklist nem novo início',
+      () async {
+        await (db.update(
+          db.maintenanceOrders,
+        )..where((o) => o.id.equals('o1'))).write(
+          const local.MaintenanceOrdersCompanion(
+            status: Value(local.OrderStatus.emAndamento),
+          ),
+        );
+
+        final changed = await repository.start(
+          'o1',
+          startedAt: _now,
+          checklist: const ['Limpar filtro'],
+          actorId: 'tec-1',
+        );
+
+        expect(changed, isFalse);
+        expect(await repository.watchChecklist('o1').first, isEmpty);
+        expect(await queue(), isEmpty);
+      },
+    );
+
+    test('ids do checklist saem da ordem e da posição (iguais em todo '
+        'aparelho)', () {
+      final a = MaintenanceRecordRepositoryImpl.checklistItemIdFor(
+        '6f1c2f9e-7a51-4c1e-9c33-1b8f0d2a4e10',
+        0,
+      );
+      expect(
+        MaintenanceRecordRepositoryImpl.checklistItemIdFor(
+          '6f1c2f9e-7a51-4c1e-9c33-1b8f0d2a4e10',
+          0,
+        ),
+        a,
+      );
+      expect(
+        MaintenanceRecordRepositoryImpl.checklistItemIdFor(
+          '6f1c2f9e-7a51-4c1e-9c33-1b8f0d2a4e10',
+          1,
+        ),
+        isNot(a),
+      );
+      expect(
+        a,
+        matches(
+          RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-'
+            r'[0-9a-f]{12}$',
+          ),
+        ),
+      );
     });
 
     test('iniciar ordem inexistente falha', () async {
@@ -501,30 +569,30 @@ void main() {
     });
   });
 
-  test('migração da v3 para a v4 cria o checklist sem perder dados', () async {
+  test('migração da v6 para a v7 cria o checklist sem perder dados', () async {
     final dir = await Directory.systemTemp.createTemp('kym_migration');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/kym.sqlite');
 
-    // Monta um banco no formato da v3: sem checklist_items e sem a coluna
+    // Monta um banco no formato da v6: sem checklist_items e sem a coluna
     // de rascunho das observações.
-    final v3 = local.AppDatabase.forTesting(NativeDatabase(file));
-    await v3.storesDao.upsert(
+    final v6 = local.AppDatabase.forTesting(NativeDatabase(file));
+    await v6.storesDao.upsert(
       local.StoresCompanion.insert(id: 's1', name: 'Loja', qrToken: 'q'),
     );
-    await v3.customStatement('DROP TABLE checklist_items');
-    await v3.customStatement(
+    await v6.customStatement('DROP TABLE checklist_items');
+    await v6.customStatement(
       'ALTER TABLE maintenance_orders DROP COLUMN notes_pending_push',
     );
-    await v3.customStatement('PRAGMA user_version = 3');
-    await v3.close();
+    await v6.customStatement('PRAGMA user_version = 6');
+    await v6.close();
 
-    final v4 = local.AppDatabase.forTesting(NativeDatabase(file));
-    addTearDown(v4.close);
+    final v7 = local.AppDatabase.forTesting(NativeDatabase(file));
+    addTearDown(v7.close);
 
-    expect((await v4.storesDao.findById('s1'))?.name, 'Loja');
-    expect(await v4.checklistItemsDao.countByOrder('o1'), 0);
-    await v4.equipmentsDao.upsert(
+    expect((await v7.storesDao.findById('s1'))?.name, 'Loja');
+    expect(await v7.checklistItemsDao.countByOrder('o1'), 0);
+    await v7.equipmentsDao.upsert(
       local.EquipmentsCompanion.insert(
         id: 'e1',
         storeId: 's1',
@@ -532,7 +600,7 @@ void main() {
         qrToken: 'qe',
       ),
     );
-    await v4.maintenanceOrdersDao.upsert(
+    await v7.maintenanceOrdersDao.upsert(
       local.MaintenanceOrdersCompanion.insert(
         id: 'o1',
         equipmentId: 'e1',
@@ -541,7 +609,7 @@ void main() {
       ),
     );
     expect(
-      (await v4.maintenanceOrdersDao.findById('o1'))?.notesPendingPush,
+      (await v7.maintenanceOrdersDao.findById('o1'))?.notesPendingPush,
       isFalse,
     );
   });

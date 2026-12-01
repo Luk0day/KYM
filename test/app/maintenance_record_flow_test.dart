@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -219,6 +220,30 @@ void main() {
     expect(find.text('Continuar vistoria'), findsOneWidget);
     await _closeApp(tester);
   });
+
+  testWidgets(
+    'ordem iniciada em outro aparelho não ganha outro checklist',
+    (tester) async {
+      final db = await _openApp(tester, 'tecnico@kym.test');
+      // O servidor já tem a ordem em andamento; o checklist dela ainda não
+      // chegou a este aparelho.
+      await tester.runAsync(
+        () => (db.update(db.maintenanceOrders)
+              ..where((o) => o.id.equals(_next)))
+            .write(
+              const MaintenanceOrdersCompanion(
+                status: Value(OrderStatus.emAndamento),
+              ),
+            ),
+      );
+      await _pushRecord(tester, _next);
+
+      expect(find.text(checklistFromServerMessage), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(await _queue(tester, db), isEmpty);
+      await _closeApp(tester);
+    },
+  );
 
   testWidgets('ordem concluída abre só para leitura', (tester) async {
     final db = await _openApp(tester, 'tecnico@kym.test');

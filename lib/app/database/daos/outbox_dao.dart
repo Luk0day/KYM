@@ -135,6 +135,52 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         }
       });
 
+  /// Conflito com o servidor (B22): a alteração local é descartada. Numa só
+  /// transação, o item vira concluído (não volta à fila) guardando o motivo,
+  /// o aviso para o usuário é registrado e a tabela do servidor fica marcada
+  /// para reconciliação completa, que traz a versão do servidor por cima da
+  /// local, mesmo que ela seja mais antiga que a marca da baixada.
+  ///
+  /// Os itens de [discard] (os que dependiam do registro, quando ele saiu do
+  /// alcance do usuário) são descartados junto, sem aviso próprio: o aviso do
+  /// registro já cobre o que se perdeu.
+  Future<void> markConflict(
+    OutboxEntry entry,
+    String reason, {
+    required String remoteTable,
+    required DateTime at,
+    required String userId,
+    Iterable<int> discard = const [],
+  }) =>
+      transaction(() async {
+        await (update(outbox)..where((o) => o.id.equals(entry.id))).write(
+          OutboxCompanion(
+            status: const Value(OutboxStatus.done),
+            lastError: Value('conflito: $reason'),
+            lastAttemptAt: Value(at),
+          ),
+        );
+        if (discard.isNotEmpty) {
+          await (update(outbox)..where((o) => o.id.isIn(discard))).write(
+            OutboxCompanion(
+              status: const Value(OutboxStatus.done),
+              lastError: Value(
+                'conflito: ${entry.entity.name} ${entry.entityId}: $reason',
+              ),
+              lastAttemptAt: Value(at),
+            ),
+          );
+        }
+        await attachedDatabase.syncConflictsDao.record(
+          entity: entry.entity,
+          entityId: entry.entityId,
+          reason: reason,
+          at: at,
+          userId: userId,
+        );
+        await attachedDatabase.pullDao.requestFullPull(remoteTable);
+      });
+
   /// Marca como falho, guarda o erro, soma uma tentativa e grava a hora dela
   /// (base da espera até a próxima).
   Future<void> markFailed(int id, String error, {DateTime? at}) =>
@@ -174,6 +220,86 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           lastError: Value(null),
         ),
       );
+
+  /// Apaga os itens [ids]: uma operação nova os substituiu (ex.: o gestor
+  /// refez a atribuição que esgotou as tentativas, B29). Devolve quantos.
+  Future<int> deleteItems(Iterable<int> ids) {
+    final list = ids.toList();
+    if (list.isEmpty) return Future.value(0);
+    return (delete(outbox)..where((o) => o.id.isIn(list))).go();
+  }
+
+  /// Leva [fields] para as operações de [entityId] que ainda não subiram
+  /// (pendentes ou falhas; as em envio ficam como estão), só nas chaves que
+  /// cada uma já tem, e devolve as falhas à fila com as tentativas zeradas.
+  ///
+  /// Corrige o que o servidor recusou: uma loja criada com código repetido
+  /// (23505) falha em toda tentativa com o payload antigo e segura as edições
+  /// seguintes da mesma loja. Editar o código reescreve o insert (B29).
+  /// Devolve quantos itens mudaram.
+  Future<int> rewriteUnsent({
+    required OutboxEntity entity,
+    required String entityId,
+    required Map<String, Object?> fields,
+  }) =>
+      transaction(() async {
+        final rows = await (select(outbox)
+              ..where(
+                (o) =>
+                    o.entity.equalsValue(entity) &
+                    o.entityId.equals(entityId) &
+                    o.status.isIn([
+                      OutboxStatus.pending.name,
+                      OutboxStatus.failed.name,
+                    ]),
+              ))
+            .get();
+        var changed = 0;
+        for (final row in rows) {
+          final Object? decoded;
+          try {
+            decoded = jsonDecode(row.payload);
+          } on FormatException {
+            continue;
+          }
+          if (decoded is! Map<String, dynamic>) continue;
+          final keys = fields.keys.where(decoded.containsKey).toList();
+          final retry = row.status == OutboxStatus.failed;
+          if (keys.isEmpty && !retry) continue;
+          for (final key in keys) {
+            decoded[key] = fields[key];
+          }
+          await (update(outbox)..where((o) => o.id.equals(row.id))).write(
+            OutboxCompanion(
+              payload: Value(jsonEncode(decoded)),
+              status: const Value(OutboxStatus.pending),
+              attempts: retry ? const Value(0) : const Value.absent(),
+              lastError: retry ? const Value(null) : const Value.absent(),
+            ),
+          );
+          changed++;
+        }
+        return changed;
+      });
+
+  /// Se alguma operação de [entityId] que ainda não subiu foi recusada pelo
+  /// servidor com o SQLSTATE [code] (ex.: `23505`, valor repetido).
+  Stream<bool> watchRejection({
+    required OutboxEntity entity,
+    required String entityId,
+    required String code,
+  }) =>
+      (select(outbox)
+            ..where(
+              (o) =>
+                  o.entity.equalsValue(entity) &
+                  o.entityId.equals(entityId) &
+                  o.status.equalsValue(OutboxStatus.failed) &
+                  o.lastError.like('[$code]%'),
+            )
+            ..limit(1))
+          .watch()
+          .map((rows) => rows.isNotEmpty);
 
   /// Apaga os itens concluídos antes de [olderThan] (pela data do último
   /// envio; sem ela, pela de criação). Devolve quantos foram apagados.

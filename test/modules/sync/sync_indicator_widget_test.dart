@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/theme/app_theme.dart';
 import 'package:kym/modules/sync/domain/entities/sync_activity.dart';
+import 'package:kym/modules/sync/domain/entities/sync_conflict_notice.dart';
+import 'package:kym/modules/sync/domain/usecases/dismiss_sync_conflicts.dart';
 import 'package:kym/modules/sync/domain/usecases/retry_sync.dart';
 import 'package:kym/modules/sync/domain/usecases/sync_on_reconnect.dart';
 import 'package:kym/modules/sync/domain/usecases/watch_sync_status.dart';
@@ -32,6 +34,7 @@ void main() {
       WatchSyncStatus(monitor, gateway),
       SyncOnReconnect(monitor, gateway, delay: Duration.zero),
       RetrySync(gateway),
+      dismissConflicts: DismissSyncConflicts(gateway),
     );
     addTearDown(c.dispose);
     return c;
@@ -307,6 +310,74 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Offline · 12 pendentes'), findsWidgets);
+    });
+  });
+
+  group('conflitos (B22)', () {
+    final conflict = SyncConflictNotice(
+      id: 1,
+      subject: ConflictSubject.order,
+      label: 'Freezer · Loja Centro',
+      detectedAt: now,
+    );
+    const message = 'A ordem de Freezer · Loja Centro foi alterada por outra '
+        'pessoa. A sua alteração foi descartada.';
+
+    Future<void> openWithConflict(WidgetTester tester) async {
+      gateway.conflicts = [conflict];
+      await pumpBadge(tester);
+      await tester.tap(find.byType(SyncStatusBadge));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('o selo avisa e o resumo lista o que foi descartado', (
+      tester,
+    ) async {
+      await openWithConflict(tester);
+
+      expect(find.text('1 alteração descartada'), findsWidgets);
+      expect(indicator(tester).tone, KymSyncTone.warning);
+      expect(find.text('Alterações descartadas'), findsOneWidget);
+      expect(find.text(message), findsOneWidget);
+      expect(find.text('Tentar de novo'), findsNothing);
+    });
+
+    testWidgets('"Entendi" dispensa os avisos', (tester) async {
+      await openWithConflict(tester);
+
+      await tester.tap(find.text('Entendi'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(gateway.dismissCalls, 1);
+      expect(find.text(message), findsNothing);
+      expect(find.text('Sincronizado'), findsWidgets);
+    });
+
+    testWidgets('erro ao dispensar avisa e mantém a lista', (tester) async {
+      gateway.dismissError = StateError('banco');
+      await openWithConflict(tester);
+
+      await tester.tap(find.text('Entendi'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+
+      expect(find.text(dismissErrorMessage), findsOneWidget);
+      expect(find.text(message), findsOneWidget);
+    });
+
+    testWidgets('acessível e sem estourar com fonte em 200%', (tester) async {
+      final handle = tester.ensureSemantics();
+      gateway.conflicts = [conflict];
+      await pumpBadge(tester, size: const Size(320, 568), textScale: 2);
+      await tester.tap(find.byType(SyncStatusBadge));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      handle.dispose();
     });
   });
 }

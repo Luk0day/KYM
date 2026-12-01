@@ -17,6 +17,10 @@ class OutboxMapper {
     'notes_pending_push',
   };
 
+  /// Chave do payload com a condição da atualização ([RemoteOperation.onlyIf]).
+  /// Não é coluna: não vai para os dados enviados.
+  static const onlyIfKey = '_only_if';
+
   /// Colunas que apontam para outros registros. Um item que referencia um
   /// registro cujo envio falhou precisa esperar por ele.
   static const foreignKeyColumns = ['store_id', 'equipment_id', 'order_id'];
@@ -31,6 +35,7 @@ class OutboxMapper {
       );
     }
 
+    final onlyIf = _onlyIf(decoded.remove(onlyIfKey), entry.payload);
     final data = <String, Object?>{
       for (final MapEntry(:key, :value) in decoded.entries)
         if (!_localOnlyColumns.contains(toSnakeCase(key)))
@@ -60,6 +65,7 @@ class OutboxMapper {
       table: tableFor(entry.entity),
       id: entry.entityId,
       data: data,
+      onlyIf: onlyIf,
       keyColumns: keyColumns,
     );
   }
@@ -70,6 +76,24 @@ class OutboxMapper {
       final value = operation.data[column];
       if (value is String) yield value;
     }
+  }
+
+  static Map<String, List<Object>> _onlyIf(Object? raw, String payload) {
+    if (raw == null) return const {};
+    if (raw is! Map<String, dynamic>) {
+      throw FormatException('condição da outbox não é um objeto', payload);
+    }
+    return {
+      for (final MapEntry(:key, :value) in raw.entries)
+        toSnakeCase(key): switch (value) {
+          final List<dynamic> values when values.every((v) => v != null) =>
+            values.cast<Object>(),
+          _ => throw FormatException(
+            'condição "$key" da outbox não é lista de valores',
+            payload,
+          ),
+        },
+    };
   }
 
   static String tableFor(OutboxEntity entity) => switch (entity) {
