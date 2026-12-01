@@ -66,7 +66,14 @@ enum OutboxOperation { insert, update, delete }
 /// `storeAssignment` (B29) não tem espelho local: a atribuição de técnicos e
 /// lojistas às lojas é gerida só online, mas o envio passa pela fila para
 /// esperar a loja criada offline chegar ao servidor.
-enum OutboxEntity { store, equipment, maintenanceOrder, photo, storeAssignment }
+enum OutboxEntity {
+  store,
+  equipment,
+  maintenanceOrder,
+  photo,
+  storeAssignment,
+  checklistItem,
+}
 
 /// Estado do item na fila.
 enum OutboxStatus { pending, processing, failed, done }

@@ -76,6 +76,11 @@ class SyncConflictsDao extends DatabaseAccessor<AppDatabase>
       case OutboxEntity.storeAssignment:
         // Id composto `loja:usuário` (B29): o aviso cita a loja.
         return (await db.storesDao.findById(id.split(':').first))?.name;
+      case OutboxEntity.checklistItem:
+        // Item do registro de manutenção (B36): o aviso cita a ordem dele.
+        final item = await db.checklistItemsDao.findById(id);
+        if (item == null) return null;
+        return _labelFor(OutboxEntity.maintenanceOrder, item.orderId);
       case OutboxEntity.photo:
         return null;
     }

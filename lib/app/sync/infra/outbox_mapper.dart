@@ -9,7 +9,13 @@ class OutboxMapper {
   const OutboxMapper();
 
   /// Colunas que só existem no banco local e não podem ir ao servidor.
-  static const _localOnlyColumns = {'synced_at', 'local_path', 'upload_status'};
+  static const _localOnlyColumns = {
+    'synced_at',
+    'local_path',
+    'upload_status',
+    'pending_push',
+    'notes_pending_push',
+  };
 
   /// Colunas que apontam para outros registros. Um item que referencia um
   /// registro cujo envio falhou precisa esperar por ele.
@@ -71,6 +77,7 @@ class OutboxMapper {
         OutboxEntity.equipment => 'equipment',
         OutboxEntity.maintenanceOrder => 'maintenance_orders',
         OutboxEntity.photo => 'photos',
+        OutboxEntity.checklistItem => 'checklist_items',
         OutboxEntity.storeAssignment => 'store_assignments',
       };
 

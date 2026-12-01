@@ -21,6 +21,50 @@ WatchEquipmentDetail _usecase({
 );
 
 void main() {
+  group('openOrderAssignedTo', () {
+    EquipmentDetail detail(List<MaintenanceOrder> orders) =>
+        EquipmentDetail(equipment: equipmentFixture(), history: orders);
+
+    test('sem andamento, a agendada mais próxima; sem data por último', () {
+      final d = detail([
+        orderFixture(id: 'sem-data', assignedTo: 'u1'),
+        orderFixture(
+          id: 'depois',
+          assignedTo: 'u1',
+          scheduledFor: DateTime(2026, 12, 9),
+        ),
+        orderFixture(
+          id: 'antes',
+          assignedTo: 'u1',
+          scheduledFor: DateTime(2026, 12, 1),
+        ),
+        orderFixture(
+          id: 'fechada',
+          assignedTo: 'u1',
+          status: OrderStatus.concluida,
+          scheduledFor: DateTime(2026, 1, 1),
+        ),
+      ]);
+      expect(d.openOrderAssignedTo('u1')?.id, 'antes');
+    });
+
+    test('a em andamento vem antes de qualquer agendada', () {
+      final d = detail([
+        orderFixture(
+          id: 'agendada',
+          assignedTo: 'u1',
+          scheduledFor: DateTime(2026, 1, 1),
+        ),
+        orderFixture(
+          id: 'andamento',
+          assignedTo: 'u1',
+          status: OrderStatus.emAndamento,
+        ),
+      ]);
+      expect(d.openOrderAssignedTo('u1')?.id, 'andamento');
+    });
+  });
+
   group('WatchEquipmentDetail', () {
     test(
       'traz equipamento, loja e histórico do mais recente ao mais antigo',
@@ -71,6 +115,7 @@ void main() {
         expect(detail!.hasOpenOrderAssignedTo('u1'), isTrue);
         expect(detail.hasOpenOrderAssignedTo('u2'), isFalse);
         expect(detail.hasOpenOrderAssignedTo('u3'), isFalse);
+        expect(detail.openOrderAssignedTo('u2'), isNull);
       },
     );
 
@@ -123,6 +168,7 @@ void main() {
       Equipment? equipment,
       List<MaintenanceOrder> orders = const [],
       VoidCallback? onBack,
+      ValueChanged<String>? onRegisterMaintenance,
     }) async {
       final controller = EquipmentDetailController(
         _usecase(
@@ -140,6 +186,7 @@ void main() {
             currentUserId: userId,
             onBack: onBack ?? () {},
             clock: () => now,
+            onRegisterMaintenance: onRegisterMaintenance,
           ),
         ),
       );
@@ -240,6 +287,34 @@ void main() {
       expect(find.text('Registrar manutenção'), findsOneWidget);
       expect(find.text('Editar'), findsNothing);
       expect(find.text('Ver QR Code do equipamento'), findsNothing);
+    });
+
+    testWidgets('Registrar manutenção abre a ordem em andamento do técnico', (
+      t,
+    ) async {
+      String? opened;
+      await pump(
+        t,
+        orders: [
+          orderFixture(
+            id: 'agendada',
+            assignedTo: 'u1',
+            status: OrderStatus.agendada,
+            scheduledFor: DateTime(2026, 11, 1),
+          ),
+          orderFixture(
+            id: 'andamento',
+            assignedTo: 'u1',
+            status: OrderStatus.emAndamento,
+            scheduledFor: DateTime(2026, 12, 1),
+          ),
+          orderFixture(id: 'outro', assignedTo: 'u2'),
+        ],
+        onRegisterMaintenance: (id) => opened = id,
+      );
+
+      await t.tap(find.text('Registrar manutenção'));
+      expect(opened, 'andamento');
     });
 
     testWidgets('lojista só abre chamado', (t) async {

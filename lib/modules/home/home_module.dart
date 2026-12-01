@@ -26,8 +26,11 @@ import '../equipment/presenter/pages/equipment_form_page.dart';
 import '../equipment/presenter/utils/equipment_messages.dart';
 import '../orders/domain/entities/maintenance_order.dart';
 import '../orders/domain/usecases/duplicate_preventive.dart';
+import '../orders/domain/usecases/maintenance_record_usecases.dart';
 import '../orders/domain/usecases/schedule_preventive.dart';
+import '../orders/presenter/controllers/maintenance_record_controller.dart';
 import '../orders/presenter/controllers/schedule_preventive_controller.dart';
+import '../orders/presenter/pages/maintenance_record_page.dart';
 import '../orders/presenter/widgets/schedule_preventive_sheet.dart';
 import '../qr_codes/presenter/controllers/qr_stores_controller.dart';
 import '../qr_codes/presenter/controllers/store_qr_codes_controller.dart';
@@ -266,12 +269,17 @@ class HomeModule extends Module {
           final user = inject<SessionController>().user;
           final id = state.params['id']!;
           final role = user?.role ?? UserRole.lojista;
+          final controller = context.read<EquipmentDetailController>();
           return EquipmentDetailPage(
             equipmentId: id,
-            controller: context.read<EquipmentDetailController>(),
+            controller: controller,
             role: role,
             currentUserId: user?.id,
             onBack: () => context.pop(),
+            onRegisterMaintenance: (orderId) => context.pushNamed(
+              HomeRoutes.registro(orderId),
+              arguments: controller.detail?.equipment.name,
+            ),
             onEdit: role.canEditEquipment
                 ? () => context.pushNamed(HomeRoutes.editarEquipamento(id))
                 : null,
@@ -287,6 +295,41 @@ class HomeModule extends Module {
                 : null,
           );
         },
+      )
+      // Registro de manutenção (B36): qualquer perfil logado abre; só o
+      // técnico atribuído edita, os demais leem.
+      ..route(
+        HomeRoutes.registroPath,
+        guards: [_authGuard],
+        provide: (scoped) {
+          scoped.addChangeNotifier<MaintenanceRecordController>(
+            (
+              WatchMaintenanceRecord watch,
+              StartOrder start,
+              ToggleChecklistItem toggle,
+              SaveOrderNotes saveNotes,
+              SubmitOrderDraft submit,
+              SessionController session,
+            ) => MaintenanceRecordController(
+              watch,
+              start,
+              toggle,
+              saveNotes,
+              submit,
+              session,
+            ),
+          );
+        },
+        child: (context, state) => MaintenanceRecordPage(
+          orderId: state.params['id']!,
+          controller: context.read<MaintenanceRecordController>(),
+          backLabel: switch (state.arguments) {
+            final String label => label,
+            _ => 'Voltar',
+          },
+          onBack: () => context.pop(),
+          // TODO(B39): seguir para a coleta de assinatura.
+        ),
       )
       // QR Codes de uma loja (B47): só o gestor, por cima da casca.
       ..route(
@@ -375,6 +418,14 @@ class HomeModule extends Module {
               );
             },
             child: (context, _) => AgendaPage(
+              // O técnico abre o registro; o detalhe da ordem do gestor é
+              // outra tela.
+              onOrderSelected: (_currentRole()?.canRegisterMaintenance ?? false)
+                  ? (item) => context.pushNamed(
+                      HomeRoutes.registro(item.order.id),
+                      arguments: 'Agenda',
+                    )
+                  : null,
               onSchedulePreventive: _canSchedule
                   ? () => _openSchedule(context, const ScheduleFromAgenda())
                   : null,
