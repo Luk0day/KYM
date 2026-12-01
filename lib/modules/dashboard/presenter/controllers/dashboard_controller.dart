@@ -6,8 +6,11 @@ import '../../../agenda/domain/entities/agenda_filter.dart';
 import '../../../agenda/domain/usecases/watch_agenda.dart';
 import '../../../auth/domain/entities/authenticated_user.dart';
 import '../../../orders/domain/entities/agenda_item.dart';
+import '../../domain/entities/dashboard_permissions.dart';
 import '../../domain/entities/dashboard_summary.dart';
+import '../../domain/entities/weekly_done.dart';
 import '../../domain/usecases/build_dashboard.dart';
+import '../../domain/usecases/build_done_by_week.dart';
 
 enum DashboardStatus { loading, ready, error }
 
@@ -15,12 +18,14 @@ class DashboardController extends ChangeNotifier {
   DashboardController(
     this._watchAgenda,
     this._buildDashboard,
+    this._buildDoneByWeek,
     this.user, {
     this._clock = DateTime.now,
   });
 
   final WatchAgenda _watchAgenda;
   final BuildDashboard _buildDashboard;
+  final BuildDoneByWeek _buildDoneByWeek;
   final AuthenticatedUser user;
   final DateTime Function() _clock;
 
@@ -36,6 +41,11 @@ class DashboardController extends ChangeNotifier {
   /// atrasada na virada do dia sem precisar de novos dados.
   DashboardSummary get summary =>
       _buildDashboard(items: _items, today: _clock());
+
+  bool get showsCharts => user.role.seesDashboardCharts;
+
+  List<WeeklyDone> get doneByWeek =>
+      _buildDoneByWeek(items: _items, today: _clock());
 
   AgendaFilter agendaFilterFor(DashboardCounter counter) =>
       _buildDashboard.agendaFilter(counter, summary: summary, today: _clock());

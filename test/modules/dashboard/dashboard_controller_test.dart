@@ -8,6 +8,7 @@ import 'package:kym/modules/auth/domain/entities/authenticated_user.dart';
 import 'package:kym/modules/auth/domain/entities/user_role.dart';
 import 'package:kym/modules/dashboard/domain/entities/dashboard_summary.dart';
 import 'package:kym/modules/dashboard/domain/usecases/build_dashboard.dart';
+import 'package:kym/modules/dashboard/domain/usecases/build_done_by_week.dart';
 import 'package:kym/modules/dashboard/presenter/controllers/dashboard_controller.dart';
 import 'package:kym/modules/orders/domain/entities/agenda_item.dart';
 import 'package:kym/modules/orders/domain/entities/maintenance_order.dart';
@@ -55,6 +56,7 @@ void main() {
       DashboardController(
         WatchAgenda(repository),
         BuildDashboard(BuildAgenda()),
+        BuildDoneByWeek(),
         user,
         clock: () => _clock,
       );
@@ -205,6 +207,46 @@ void main() {
     final controller = create();
 
     expect(controller.now, _now);
+    controller.dispose();
+  });
+
+  test('gráficos aparecem para o gestor e não para o técnico', () {
+    final gestor = create(user: _gestor);
+    final tecnico = create();
+
+    expect(gestor.showsCharts, isTrue);
+    expect(tecnico.showsCharts, isFalse);
+    gestor.dispose();
+    tecnico.dispose();
+  });
+
+  test('concluídas por semana vêm dos dados recebidos', () async {
+    final controller = create(user: _gestor)..start();
+    items.add([
+      _item('Freezer', DateTime(2026, 11, 10)),
+      AgendaItem(
+        equipmentName: 'Câmara fria',
+        storeName: 'Loja Centro',
+        order: MaintenanceOrder(
+          id: 'camara',
+          equipmentId: 'eq',
+          storeId: 'loja',
+          type: OrderType.corretiva,
+          status: OrderStatus.concluida,
+          scheduledFor: DateTime(2026, 11, 12),
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      ),
+    ]);
+    await pumpEventQueue();
+
+    final weeks = controller.doneByWeek;
+
+    expect(weeks, hasLength(8));
+    expect(weeks.last.weekStart, DateTime(2026, 11, 9));
+    expect(weeks.last.corrective, 1);
+    expect(weeks.last.preventive, 0);
     controller.dispose();
   });
 }
