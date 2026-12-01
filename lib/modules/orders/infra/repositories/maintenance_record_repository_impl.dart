@@ -187,6 +187,24 @@ class MaintenanceRecordRepositoryImpl implements MaintenanceRecordRepository {
     return queued;
   });
 
+  @override
+  Future<int> submitAllDrafts() => _db.transaction(() async {
+    final orderIds = {
+      ...await _db.maintenanceOrdersDao.listNotesDraftIds(),
+      for (final item in await _db.checklistItemsDao.listAllPendingPush())
+        item.orderId,
+    };
+    var queued = 0;
+    for (final orderId in orderIds) {
+      final order = await _db.maintenanceOrdersDao.findById(orderId);
+      final actorId = order?.assignedTo;
+      // Sem técnico atribuído ninguém edita o registro: não há rascunho dele.
+      if (actorId == null) continue;
+      queued += await submitDraft(orderId, actorId: actorId);
+    }
+    return queued;
+  });
+
   ChecklistItem _itemFromLocal(local.ChecklistItem row) => ChecklistItem(
     id: row.id,
     orderId: row.orderId,

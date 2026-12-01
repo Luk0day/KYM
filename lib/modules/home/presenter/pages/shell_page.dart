@@ -5,6 +5,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../shared/presenter/navigation/tab_reselect.dart';
 import '../../../../shared/presenter/widgets/kym_bottom_nav_bar.dart';
+import '../../../auth/auth_routes.dart';
 import '../../../auth/domain/entities/user_role_permissions.dart';
 import '../../../auth/presenter/controllers/session_controller.dart';
 import '../../home_routes.dart';
@@ -40,7 +41,32 @@ class _ShellPageState extends State<ShellPage> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_onSession);
+  }
+
+  @override
+  void didUpdateWidget(ShellPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_onSession);
+      widget.session.addListener(_onSession);
+    }
+  }
+
+  /// A sessão acabou (B16): vai para o login. A casca é quem reage, e não a
+  /// tela que pediu a saída: durante um "Sincronizar e sair" a pessoa pode
+  /// trocar de aba, e a tela de perfil desmontada não navegaria mais.
+  void _onSession() {
+    if (mounted && widget.session.user == null) {
+      context.navigate(AuthRoutes.login);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.session.removeListener(_onSession);
     _reselect.dispose();
     super.dispose();
   }

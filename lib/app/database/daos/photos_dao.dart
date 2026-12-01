@@ -191,6 +191,45 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
             _rowOnServer(p),
       );
 
+  /// Os mesmos arquivos de [watchPendingUploadCount], divididos por dono
+  /// (B16): `own` são os de [userId] e os sem dono; `others`, os de outro
+  /// usuário, que só ele pode enviar. Sem [userId], tudo é `own`.
+  ///
+  /// Foto sem dono (`createdBy` nulo) conta como `own` porque é do usuário
+  /// atual que a baixada completa a deixa ao preencher o dono. Até lá o envio
+  /// dos arquivos não a sobe ([listUploadable] exige `createdBy == userId`),
+  /// então ela entra também em `refused`, com as que o servidor recusou: não
+  /// é questão de conexão.
+  Future<({int own, int others, int refused})> countPendingUploadsByOwner(
+    String? userId,
+  ) async {
+    final count = photos.id.count();
+    final isOthers = userId == null
+        ? const Constant<bool>(false)
+        : photos.createdBy.isNotNull() & photos.createdBy.equals(userId).not();
+    Future<int> countWhere(Expression<bool> filter) => (selectOnly(photos)
+          ..addColumns([count])
+          ..where(
+            photos.localPath.isNotNull() &
+                photos.uploadStatus.isIn(_notUploaded.map((s) => s.name)) &
+                _rowOnServer(photos) &
+                filter,
+          ))
+        .map((row) => row.read(count) ?? 0)
+        .getSingle();
+    // Uma transação só, para as contagens verem o mesmo banco.
+    return transaction(() async {
+      final others = await countWhere(isOthers);
+      final all = await countWhere(const Constant<bool>(true));
+      final refused = await countWhere(
+        isOthers.not() &
+            (photos.uploadStatus.equalsValue(PhotoUploadStatus.failed) |
+                photos.createdBy.isNull()),
+      );
+      return (own: all - others, others: others, refused: refused);
+    });
+  }
+
   /// Arquivos cujo envio falhou.
   Stream<int> watchFailedUploadCount() => _watchCount(
         (p) =>

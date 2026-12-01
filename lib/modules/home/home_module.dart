@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
-import '../../shared/presenter/widgets/kym_button.dart';
 import '../agenda/domain/usecases/build_agenda.dart';
 import '../agenda/domain/usecases/watch_agenda.dart';
 import '../agenda/presenter/controllers/agenda_controller.dart';
@@ -32,6 +31,12 @@ import '../orders/presenter/controllers/maintenance_record_controller.dart';
 import '../orders/presenter/controllers/schedule_preventive_controller.dart';
 import '../orders/presenter/pages/maintenance_record_page.dart';
 import '../orders/presenter/widgets/schedule_preventive_sheet.dart';
+import '../profile/domain/services/app_version_provider.dart';
+import '../profile/domain/usecases/notification_preference.dart';
+import '../profile/domain/usecases/prepare_sign_out.dart';
+import '../profile/domain/usecases/sync_now.dart';
+import '../profile/presenter/controllers/profile_controller.dart';
+import '../profile/presenter/pages/profile_page.dart';
 import '../qr_codes/presenter/controllers/qr_stores_controller.dart';
 import '../qr_codes/presenter/controllers/store_qr_codes_controller.dart';
 import '../qr_codes/presenter/pages/qr_codes_page.dart';
@@ -61,7 +66,6 @@ import '../visits/presenter/controllers/store_visit_controller.dart';
 import '../visits/presenter/pages/store_visit_page.dart';
 import 'home_routes.dart';
 import 'presenter/pages/shell_page.dart';
-import 'presenter/pages/tab_placeholder_page.dart';
 
 class HomeModule extends Module {
   @override
@@ -547,21 +551,31 @@ class HomeModule extends Module {
           ..route(
             HomeRoutes.perfilPath,
             guards: [_guard(AppDestination.perfil)],
-            child: (context, _) => TabPlaceholderPage(
-              title: 'Perfil',
-              subtitle: 'Configurações operacionais e conta',
-              action: _syncBadge(),
-              children: [
-                KymButton(
-                  label: 'Sair da conta',
-                  variant: KymButtonVariant.soft,
-                  leading: const Icon(Icons.logout_rounded, size: 20),
-                  onPressed: () async {
-                    await inject<SessionController>().signOut();
-                    if (context.mounted) context.navigate(AuthRoutes.login);
-                  },
+            // O controller vive só enquanto a aba estiver aberta.
+            provide: (scoped) {
+              scoped.addChangeNotifier<ProfileController>(
+                (
+                  GetNotificationsEnabled getNotifications,
+                  SetNotificationsEnabled setNotifications,
+                  CountUnsentOperations countUnsent,
+                  SyncBeforeSignOut syncBeforeSignOut,
+                  SyncNow syncNow,
+                  AppVersionProvider version,
+                ) => ProfileController(
+                  inject<SessionController>(),
+                  getNotifications,
+                  setNotifications,
+                  countUnsent,
+                  syncBeforeSignOut,
+                  syncNow,
+                  version,
                 ),
-              ],
+              );
+            },
+            child: (context, _) => ProfilePage(
+              controller: context.read<ProfileController>(),
+              syncStatus: inject<SyncStatusController>(),
+              syncIndicator: _syncBadge(),
             ),
           ),
       );

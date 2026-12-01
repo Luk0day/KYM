@@ -533,6 +533,28 @@ void main() {
       expect(await db.checklistItemsDao.listPendingPush('o1'), isEmpty);
     });
 
+    test('submitAllDrafts leva os rascunhos de todas as ordens à fila, em '
+        'nome do técnico atribuído', () async {
+      await start();
+      final items = await repository.watchChecklist('o1').first;
+      for (final e in await queue()) {
+        await db.outboxDao.markDone(e.id);
+      }
+      await repository.setItemDone(items.first.id, true);
+      await repository.saveNotesDraft('o1', 'Filtro trocado');
+
+      expect(await repository.submitAllDrafts(), 2);
+
+      final entries = await queue();
+      expect(entries.map((e) => e.entity), [
+        local.OutboxEntity.checklistItem,
+        local.OutboxEntity.maintenanceOrder,
+      ]);
+      expect(entries.every((e) => e.userId == 'tec-1'), isTrue);
+      // Nada mais pendente: chamar de novo não enfileira outra vez.
+      expect(await repository.submitAllDrafts(), 0);
+    });
+
     test('o envio confirmado marca o item como sincronizado', () async {
       await start();
       final entry = (await queue())[1];

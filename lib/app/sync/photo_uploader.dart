@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../database/app_database.dart';
 import 'infra/file_stores.dart';
 import 'retry_policy.dart';
+import 'sync_cancellation.dart';
 import 'sync_exception.dart';
 
 /// Resumo de uma rodada de envio de arquivos.
@@ -86,7 +87,12 @@ class PhotoUploader {
   /// aparelho. É a única cópia dela: dá tempo de o suporte recuperá-la.
   static const unsentOrphanRetention = Duration(days: 30);
 
-  Future<UploadResult> run({required String userId}) async {
+  /// Com [cancellation] acionada (logout, B16), o envio em andamento deixa de
+  /// ser esperado e a rodada para como se a rede tivesse caído.
+  Future<UploadResult> run({
+    required String userId,
+    SyncCancellation? cancellation,
+  }) async {
     final photos = _db.photosDao;
     // Só uma rodada roda por vez (o SyncService garante), então o que está em
     // `uploading` agora é sobra de um app fechado no meio do envio.
@@ -185,11 +191,12 @@ class PhotoUploader {
 
       await photos.markUploadStatus(photo.id, PhotoUploadStatus.uploading);
       try {
-        await _remote.upload(
+        final upload = _remote.upload(
           photo.storagePath,
           bytes,
           contentType: contentType,
         );
+        await (cancellation?.guard(upload) ?? upload);
       } on SyncTimeoutException catch (e) {
         if (uploaded > 0) {
           // A rede anda nesta rodada: o problema é este arquivo.

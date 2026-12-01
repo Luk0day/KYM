@@ -6,11 +6,13 @@ import 'package:kym/app/app.dart';
 import 'package:kym/app/app_module.dart';
 import 'package:kym/app/database/app_database.dart';
 import 'package:kym/modules/auth/infra/datasources/fake_auth_datasource.dart';
+import 'package:kym/modules/auth/presenter/pages/login_page.dart';
 import 'package:kym/modules/home/home_routes.dart';
 import 'package:kym/modules/home/presenter/pages/shell_page.dart';
 import 'package:kym/modules/scanner/presenter/pages/scanner_page.dart';
 import 'package:kym/modules/scanner/scanner_routes.dart';
 import 'package:kym/modules/sync/presenter/widgets/sync_status_badge.dart';
+import 'package:kym/modules/sync/presenter/widgets/sync_summary_sheet.dart';
 import 'package:kym/shared/presenter/widgets/kym_bottom_nav_bar.dart';
 
 /// Como `testWidgets`, mas desmonta o app no fim: ao cancelar os streams da aba
@@ -26,6 +28,7 @@ void shellTest(String name, Future<void> Function(WidgetTester tester) body) {
 Future<void> _pumpApp(
   WidgetTester tester, {
   Size size = const Size(390, 844),
+  Duration authLatency = Duration.zero,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -38,7 +41,7 @@ Future<void> _pumpApp(
   await tester.pumpWidget(
     ModularApp(
       module: AppModule(
-        authDataSourceFactory: () => FakeAuthDataSource(latency: Duration.zero),
+        authDataSourceFactory: () => FakeAuthDataSource(latency: authLatency),
         databaseFactory: () => db,
         // O scanner real não roda em teste: a câmera vira um espaço vazio.
         scannerCameraBuilder: (
@@ -179,6 +182,26 @@ void main() {
       expect(find.text('Olá, Técnico'), findsOneWidget);
     });
 
+    shellTest('trocar de aba durante a saída ainda termina no login', (
+      tester,
+    ) async {
+      // Saída lenta, como um "Sincronizar e sair" enviando fotos.
+      await _pumpApp(tester, authLatency: const Duration(seconds: 2));
+      await _signIn(tester, 'tecnico@kym.test');
+      await tester.tap(find.text('Perfil'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Sair da conta'));
+      await tester.pump(const Duration(milliseconds: 100));
+      // A tela de perfil sai de cena antes de a saída terminar.
+      await tester.tap(find.text('Lojas'));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ShellPage), findsNothing);
+      expect(find.byType(LoginPage), findsOneWidget);
+    });
+
     shellTest('sair e entrar com outro perfil troca a barra', (tester) async {
       await _pumpApp(tester);
       await _signIn(tester, 'tecnico@kym.test');
@@ -310,7 +333,13 @@ void main() {
 
       await tester.tap(find.byType(SyncStatusBadge));
       await tester.pumpAndSettle();
-      expect(find.textContaining('desligada'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SyncSummarySheet),
+          matching: find.textContaining('desligada'),
+        ),
+        findsOneWidget,
+      );
     });
 
     shellTest('barra segue as diretrizes de acessibilidade', (tester) async {

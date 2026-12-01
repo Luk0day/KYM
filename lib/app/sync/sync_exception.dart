@@ -28,6 +28,13 @@ class SyncTimeoutException extends SyncNetworkException {
   String toString() => 'Tempo esgotado: $message';
 }
 
+/// A sincronização foi pausada no meio da rodada (logout, B16). Para quem
+/// trata o erro é como a rede caindo: para sem gastar tentativa e sem gravar
+/// a resposta que não chegou.
+class SyncPausedException extends SyncNetworkException {
+  const SyncPausedException() : super('sincronização pausada');
+}
+
 /// O servidor recusou a operação: RLS, restrição violada, payload inválido.
 /// O item é marcado como falho e a fila segue.
 class SyncServerException extends SyncException {

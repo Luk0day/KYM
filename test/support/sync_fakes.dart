@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:kym/modules/sync/domain/services/draft_flusher.dart';
 import 'package:kym/modules/sync/domain/entities/sync_activity.dart';
 import 'package:kym/modules/sync/domain/entities/sync_conflict_notice.dart';
+import 'package:kym/modules/sync/domain/entities/unsent_operations.dart';
 import 'package:kym/modules/sync/domain/services/connectivity_monitor.dart';
 import 'package:kym/modules/sync/domain/services/sync_gateway.dart';
 
@@ -70,6 +72,16 @@ class FakeSyncGateway implements SyncGateway {
       _conflictChanges.add(_conflicts = value);
 
   int syncCalls = 0;
+  int fullSyncCalls = 0;
+
+  /// Pendências que sobram depois de [syncNow]; nulo deixa como está.
+  int? pendingAfterSync;
+
+  /// O que [countUnsent] devolve; nulo usa as pendências como próprias.
+  UnsentOperations? unsent;
+
+  /// O que [countUnsent] devolve depois de [syncNow]; nulo deixa como está.
+  UnsentOperations? unsentAfterSync;
   int retryCalls = 0;
 
   /// Lançado por [syncNow], se houver.
@@ -77,6 +89,10 @@ class FakeSyncGateway implements SyncGateway {
 
   /// Completa o [syncNow]; sem ele, o envio termina na hora.
   Completer<void>? syncGate;
+
+  /// Completa o [countUnsent]; sem ele, a contagem volta na hora.
+  Completer<void>? countGate;
+  int countCalls = 0;
 
   set pending(int value) => _pendingChanges.add(_pending = value);
   set failed(int value) => _failedChanges.add(_failed = value);
@@ -87,6 +103,13 @@ class FakeSyncGateway implements SyncGateway {
       _withCurrent(() => _pending, _pendingChanges.stream);
 
   @override
+  Future<UnsentOperations> countUnsent() async {
+    countCalls++;
+    await countGate?.future;
+    return unsent ?? UnsentOperations(own: _pending);
+  }
+
+  @override
   Stream<int> watchFailedCount() =>
       _withCurrent(() => _failed, _failedChanges.stream);
 
@@ -95,9 +118,12 @@ class FakeSyncGateway implements SyncGateway {
       _withCurrent(() => _activity, _activityChanges.stream);
 
   @override
-  Future<void> syncNow() async {
+  Future<void> syncNow({bool full = false}) async {
+    if (full) fullSyncCalls++;
     syncCalls++;
     await syncGate?.future;
+    if (pendingAfterSync case final left?) pending = left;
+    if (unsentAfterSync case final left?) unsent = left;
     final error = syncError;
     if (error != null) throw error;
   }
@@ -125,4 +151,12 @@ class FakeSyncGateway implements SyncGateway {
     await _activityChanges.close();
     await _conflictChanges.close();
   }
+}
+
+/// Rascunhos levados à fila antes de contar o que falta enviar (B16).
+class FakeDraftFlusher implements DraftFlusher {
+  int calls = 0;
+
+  @override
+  Future<void> flush() async => calls++;
 }

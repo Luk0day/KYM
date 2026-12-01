@@ -10,6 +10,7 @@ import 'photo_uploader.dart';
 import 'infra/outbox_mapper.dart';
 import 'infra/remote_sync_datasource.dart';
 import 'retry_policy.dart';
+import 'sync_cancellation.dart';
 import 'sync_exception.dart';
 
 /// Resumo de uma rodada de sincronização.
@@ -170,8 +171,13 @@ class SyncService {
   final Duration doneRetention;
 
   Future<SyncResult>? _running;
+
+  /// Parada da rodada em andamento: a [pause] a aciona para as chamadas de
+  /// rede pararem de esperar resposta. Uma por rodada, descartada no fim.
+  SyncCancellation? _roundCancellation;
   bool _rerunRequested = false;
   bool _fullPullRequested = false;
+  bool _paused = false;
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _retryTimer;
   DateTime? _retryAt;
@@ -179,6 +185,39 @@ class SyncService {
   final _progressChanges = StreamController<SyncProgress>.broadcast();
 
   bool get isRunning => _running != null;
+
+  /// O serviço está pausado: [sync] não roda nada (veja [pause]).
+  bool get isPaused => _paused;
+
+  /// Pausa o serviço e espera a rodada em andamento terminar, para nada ser
+  /// gravado depois (a limpeza dos dados no logout, por exemplo). A chamada de
+  /// rede em andamento para de ser esperada na hora (veja
+  /// [SyncCancellation]): um envio de foto lento não segura a saída. Enquanto
+  /// pausado, [sync] devolve uma rodada interrompida sem tocar no banco nem
+  /// no servidor. O erro da rodada em andamento fica com quem a pediu; aqui
+  /// só se espera ela acabar.
+  Future<void> pause() async {
+    _paused = true;
+    _cancelRetry();
+    _roundCancellation?.cancel();
+    final running = _running;
+    if (running == null) return;
+    try {
+      await running;
+    } catch (_) {
+      // Já chegou a quem pediu a rodada.
+    }
+  }
+
+  /// Tira a pausa. Não dispara rodada: o próximo gatilho (nova sessão, novo
+  /// item na fila) dispara.
+  void resume() => _paused = false;
+
+  /// Esquece a última rodada e o último envio bem-sucedido. Chamado pela
+  /// limpeza do logout (B16), com o serviço pausado: o serviço é um só no app,
+  /// e quem entra depois não pode ver o "último envio" do anterior, nem a
+  /// rodada interrompida pela pausa como se estivesse sem conexão.
+  void resetProgress() => _setProgress(const SyncProgress());
 
   SyncProgress get progress => _progress;
 
@@ -256,14 +295,17 @@ class SyncService {
   /// que sumiu do servidor ("Sincronizar agora", B16). Se a rodada for
   /// interrompida, o pedido fica para a próxima.
   Future<SyncResult> sync({bool fullPull = false}) async {
+    // Pedido de reconciliação feito durante a pausa não se perde.
     if (fullPull) _fullPullRequested = true;
+    if (_paused) return const SyncResult(interruptedBy: _pausedInterruption);
     final running = _running;
     if (running != null) {
       _rerunRequested = true;
       return running;
     }
     final SyncResult result;
-    final future = _runUntilSettled();
+    final cancellation = _roundCancellation = SyncCancellation();
+    final future = _runUntilSettled(cancellation);
     _running = future;
     _setProgress(
       SyncProgress(
@@ -277,6 +319,7 @@ class SyncService {
       result = finished = await future;
     } finally {
       _running = null;
+      _roundCancellation = null;
       _setProgress(
         SyncProgress(
           last: finished ?? _progress.last,
@@ -289,7 +332,7 @@ class SyncService {
     // Pedido que chegou depois da última volta, mas antes de a trava ser
     // liberada: atende agora para o item não ficar parado até o próximo
     // gatilho.
-    if (_rerunRequested && !result.interrupted) {
+    if (_rerunRequested && !result.interrupted && !_paused) {
       _rerunRequested = false;
       _trigger();
     }
@@ -312,6 +355,7 @@ class SyncService {
   }
 
   void _scheduleRetry(SyncResult result) {
+    if (_paused) return;
     final next = result.nextRetryAt;
     if (!result.interrupted) {
       _cancelRetry();
@@ -343,16 +387,19 @@ class SyncService {
     _retryAt = null;
   }
 
-  Future<SyncResult> _runUntilSettled() async {
+  static const _pausedInterruption =
+      SyncNetworkException('sincronização pausada');
+
+  Future<SyncResult> _runUntilSettled(SyncCancellation cancellation) async {
     var total = const SyncResult();
     do {
       _rerunRequested = false;
-      total = total + await _runOnce();
-    } while (_rerunRequested && !total.interrupted);
+      total = total + await _runOnce(cancellation);
+    } while (_rerunRequested && !total.interrupted && !_paused);
     return total;
   }
 
-  Future<SyncResult> _runOnce() async {
+  Future<SyncResult> _runOnce(SyncCancellation cancellation) async {
     final userId = await _remote.currentUserId();
     if (userId == null) {
       return const SyncResult(
@@ -385,6 +432,18 @@ class SyncService {
           (earliest, at) =>
               earliest == null || at.isBefore(earliest) ? at : earliest,
         );
+    // Rodada parada pela pausa, com o que já foi feito até aqui.
+    SyncResult pausedResult({PullResult? pulled, String? pullError}) =>
+        SyncResult(
+          sent: sent,
+          failed: failed,
+          skipped: skipped,
+          conflicts: conflicts,
+          interruptedBy: _pausedInterruption,
+          nextRetryAt: nextRetryAt(),
+          pulled: pulled,
+          pullError: pullError,
+        );
     // Itens descartados junto com o registro de que dependiam.
     final discarded = <int>{};
 
@@ -400,6 +459,7 @@ class SyncService {
     }
 
     for (final entry in items) {
+      if (_paused) return pausedResult();
       if (discarded.contains(entry.id)) continue;
 
       // Item de outro usuário: o RLS exige que o dono esteja logado, então ele
@@ -455,7 +515,7 @@ class SyncService {
       // Descartado pelo usuário depois que a fila foi lida.
       if (!await _outbox.markProcessing(entry.id)) continue;
       try {
-        await _remote.push(operation);
+        await cancellation.guard(_remote.push(operation));
       } on SyncNetworkException catch (e) {
         await _outbox.release(entry.id, entry.status);
         return SyncResult(
@@ -506,6 +566,8 @@ class SyncService {
 
     await _outbox.purgeDone(olderThan: _clock().subtract(doneRetention));
 
+    if (_paused) return pausedResult();
+
     final puller = _puller;
     PullResult? pulled;
     String? pullError;
@@ -513,7 +575,11 @@ class SyncService {
       final full = _fullPullRequested;
       _fullPullRequested = false;
       try {
-        pulled = await puller.pull(full: full, userId: userId);
+        pulled = await puller.pull(
+          full: full,
+          userId: userId,
+          cancellation: cancellation,
+        );
       } on SyncNetworkException catch (e) {
         _fullPullRequested = _fullPullRequested || full;
         return SyncResult(
@@ -540,8 +606,12 @@ class SyncService {
     var uploadFailed = 0;
     SyncNetworkException? uploadInterruptedBy;
     final uploader = _uploader;
+    if (_paused) return pausedResult(pulled: pulled, pullError: pullError);
     if (uploader != null) {
-      final files = await uploader.run(userId: userId);
+      final files = await uploader.run(
+        userId: userId,
+        cancellation: cancellation,
+      );
       uploaded = files.uploaded;
       uploadFailed = files.failed;
       fileRetryAt = files.nextRetryAt;

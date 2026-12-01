@@ -24,7 +24,13 @@ class FakeRemoteSyncDataSource implements RemoteSyncDataSource {
       StreamController<void>.broadcast();
 
   @override
-  Future<String?> currentUserId() async => session ? userId : null;
+  Future<String?> currentUserId() async {
+    userIdLookups++;
+    return session ? userId : null;
+  }
+
+  /// Quantas vezes o serviço perguntou pelo usuário: cada rodada começa assim.
+  int userIdLookups = 0;
 
   @override
   Stream<void> get sessionReady => sessionController.stream;

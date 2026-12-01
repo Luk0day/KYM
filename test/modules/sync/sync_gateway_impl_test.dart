@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/database/app_database.dart';
@@ -6,6 +7,7 @@ import 'package:kym/app/sync/sync_exception.dart';
 import 'package:kym/app/sync/sync_service.dart';
 import 'package:kym/modules/sync/domain/entities/sync_activity.dart';
 import 'package:kym/modules/sync/domain/entities/sync_conflict_notice.dart';
+import 'package:kym/modules/sync/domain/entities/unsent_operations.dart';
 import 'package:kym/modules/sync/infra/services/sync_gateway_impl.dart';
 
 import '../../app/sync/fake_remote_sync_datasource.dart';
@@ -277,5 +279,92 @@ void main() {
     // Foto recusada pelo Storage (B23) também não é envio bem-sucedido.
     expect(const SyncResult(sent: 1, uploadFailed: 1).succeeded, isFalse);
     expect(const SyncResult(pullError: 'x').succeeded, isFalse);
+  });
+
+  group('countUnsent', () {
+    Future<int> enqueueFor(String id, String? userId) => db.outboxDao.enqueue(
+          userId: userId,
+          operation: OutboxOperation.update,
+          entity: OutboxEntity.store,
+          entityId: id,
+          payload: {'name': id},
+        );
+
+    test('separa as operações do usuário logado das de outro', () async {
+      await enqueueFor('a', 'u1');
+      await enqueueFor('b', null);
+      await enqueueFor('c', 'u2');
+
+      final unsent = await gateway.countUnsent();
+
+      expect(unsent, const UnsentOperations(own: 2, others: 1));
+      expect(await gateway.watchPendingCount().first, 3);
+    });
+
+    test('sem sessão, tudo é próprio', () async {
+      remote.session = false;
+      await enqueueFor('a', 'u1');
+      await enqueueFor('b', 'u2');
+
+      expect(await gateway.countUnsent(), const UnsentOperations(own: 2));
+    });
+
+    test('soma os arquivos de fotos pendentes por dono', () async {
+      await db.storesDao.upsert(
+        StoresCompanion.insert(id: 's1', name: 'Loja', qrToken: 'qr-s1'),
+      );
+      await db.equipmentsDao.upsert(
+        EquipmentsCompanion.insert(
+          id: 'e1',
+          storeId: 's1',
+          name: 'Freezer',
+          qrToken: 'qr-e1',
+        ),
+      );
+      await db.maintenanceOrdersDao.upsert(
+        MaintenanceOrdersCompanion.insert(
+          id: 'o1',
+          equipmentId: 'e1',
+          storeId: 's1',
+          type: OrderType.corretiva,
+          syncedAt: Value(now),
+        ),
+      );
+      for (final (id, owner) in [('p1', 'u1'), ('p2', 'u2'), ('p3', 'u2')]) {
+        await db.photosDao.upsert(
+          PhotosCompanion.insert(
+            id: id,
+            orderId: 'o1',
+            storagePath: 'orders/o1/$id.jpg',
+            localPath: Value('/fotos/$id.jpg'),
+            createdBy: Value(owner),
+            syncedAt: Value(now),
+          ),
+        );
+      }
+
+      expect(
+        await gateway.countUnsent(),
+        const UnsentOperations(own: 1, others: 2),
+      );
+    });
+  });
+
+  test('UnsentOperations: vazia, igualdade e hashCode', () {
+    expect(const UnsentOperations().isEmpty, isTrue);
+    expect(const UnsentOperations(others: 1).isEmpty, isFalse);
+    expect(const UnsentOperations(own: 1).isEmpty, isFalse);
+    expect(
+      const UnsentOperations(own: 1, others: 2),
+      const UnsentOperations(own: 1, others: 2),
+    );
+    expect(
+      const UnsentOperations(own: 1, others: 2).hashCode,
+      const UnsentOperations(own: 1, others: 2).hashCode,
+    );
+    expect(
+      const UnsentOperations(own: 1),
+      isNot(const UnsentOperations(others: 1)),
+    );
   });
 }
