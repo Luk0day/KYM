@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show Value;
 import '../database/app_database.dart';
 import '../database/daos/outbox_dao.dart';
 import 'incremental_puller.dart';
+import 'photo_uploader.dart';
 import 'infra/outbox_mapper.dart';
 import 'infra/remote_sync_datasource.dart';
 import 'retry_policy.dart';
@@ -17,7 +18,11 @@ class SyncResult {
     this.sent = 0,
     this.failed = 0,
     this.skipped = 0,
+    this.conflicts = 0,
+    this.uploaded = 0,
+    this.uploadFailed = 0,
     this.interruptedBy,
+    this.uploadInterruptedBy,
     this.nextRetryAt,
     this.pulled,
     this.pullError,
@@ -33,9 +38,25 @@ class SyncResult {
   /// dependentes de um registro cujo envio falhou.
   final int skipped;
 
+  /// Itens descartados por conflito com o servidor (B22): a versão do
+  /// servidor vence e o usuário é avisado.
+  final int conflicts;
+
+  /// Arquivos de fotos enviados ao Storage (B23).
+  final int uploaded;
+
+  /// Arquivos de fotos recusados ou ilegíveis nesta rodada (B23).
+  final int uploadFailed;
+
   /// Por que a rodada parou antes do fim (sem rede, sem sessão). Nulo se a
   /// fila foi percorrida inteira.
   final SyncNetworkException? interruptedBy;
+
+  /// A rede caiu (ou parou de andar) no envio dos arquivos das fotos (B23),
+  /// que vem depois da fila e da baixada. Fica separado de [interruptedBy]:
+  /// a fila e a baixada terminaram, então a rodada não conta como offline;
+  /// os arquivos restantes esperam o próximo gatilho.
+  final SyncNetworkException? uploadInterruptedBy;
 
   /// Quando há item falho a tentar de novo. Nulo se não há.
   final DateTime? nextRetryAt;
@@ -55,15 +76,24 @@ class SyncResult {
   /// a própria contagem na outbox.
   bool get reachedServer => !interrupted && pullError == null;
 
-  /// Chegou ao servidor e ele não recusou nada nesta rodada: é o "último
-  /// envio bem-sucedido" do indicador (B21).
-  bool get succeeded => reachedServer && failed == 0;
+  /// Chegou ao servidor, ele não recusou nada nesta rodada, nem operação nem
+  /// foto, e todos os arquivos que podiam subir subiram: é o "último envio
+  /// bem-sucedido" do indicador (B21).
+  bool get succeeded =>
+      reachedServer &&
+      failed == 0 &&
+      uploadFailed == 0 &&
+      uploadInterruptedBy == null;
 
   SyncResult operator +(SyncResult other) => SyncResult(
         sent: sent + other.sent,
         failed: failed + other.failed,
         skipped: other.skipped,
+        conflicts: conflicts + other.conflicts,
+        uploaded: uploaded + other.uploaded,
+        uploadFailed: uploadFailed + other.uploadFailed,
         interruptedBy: other.interruptedBy,
+        uploadInterruptedBy: other.uploadInterruptedBy,
         nextRetryAt: other.nextRetryAt,
         pulled: switch ((pulled, other.pulled)) {
           (final a?, final b?) => a + b,
@@ -74,7 +104,9 @@ class SyncResult {
 
   @override
   String toString() => 'SyncResult(sent: $sent, failed: $failed, '
-      'skipped: $skipped, interrupted: $interrupted, pulled: $pulled'
+      'skipped: $skipped, conflicts: $conflicts, uploaded: $uploaded, '
+      'uploadFailed: $uploadFailed, interrupted: $interrupted, '
+      'uploadInterrupted: ${uploadInterruptedBy != null}, pulled: $pulled'
       '${pullError == null ? '' : ', pullError: $pullError'})';
 }
 
@@ -100,6 +132,9 @@ class SyncProgress {
 /// - Erro de rede interrompe a rodada sem gastar tentativa; o item volta ao
 ///   estado anterior e espera a próxima conexão.
 /// - Erro do servidor marca o item como falho e a fila segue.
+/// - Conflito (o servidor recusou porque o registro foi encerrado por outra
+///   pessoa, B22): a alteração local é descartada sem nova tentativa, o
+///   usuário é avisado e a baixada traz a versão do servidor.
 /// - Falhos são tentados de novo até [RetryPolicy.maxAttempts] vezes, com
 ///   espera crescente; depois só por ação manual (`OutboxDao.resetFailed`).
 /// - Um item cujo registro (ou registro pai: loja, equipamento, ordem) tem
@@ -110,11 +145,15 @@ class SyncProgress {
 /// - Itens concluídos há mais de [doneRetention] são apagados.
 /// - Depois do envio, faz a baixada (B20) com o [IncrementalPuller], se
 ///   houver. Enviar antes garante que o servidor já tem as alterações locais.
+/// - Por último, sobe os arquivos das fotos cuja linha já chegou ao servidor
+///   (B23), com o [PhotoUploader], se houver. Um arquivo lento ou a rede
+///   caindo no envio dele não impedem a baixada.
 class SyncService {
   SyncService({
     required this._outbox,
     required this._remote,
     this._puller,
+    this._uploader,
     this._mapper = const OutboxMapper(),
     this._retryPolicy = const RetryPolicy(),
     this._clock = DateTime.now,
@@ -124,6 +163,7 @@ class SyncService {
   final OutboxDao _outbox;
   final RemoteSyncDataSource _remote;
   final IncrementalPuller? _puller;
+  final PhotoUploader? _uploader;
   final OutboxMapper _mapper;
   final RetryPolicy _retryPolicy;
   final DateTime Function() _clock;
@@ -152,6 +192,33 @@ class SyncService {
         changes = _progressChanges.stream.listen(controller.add);
       },
       onCancel: () => changes?.cancel(),
+    );
+    return controller.stream;
+  }
+
+  /// Id do usuário logado, ou nulo sem sessão.
+  Future<String?> currentUserId() => _remote.currentUserId();
+
+  /// O usuário logado agora e a cada nova sessão (login, outro usuário
+  /// entrando no aparelho).
+  ///
+  /// Com controller em vez de `async*`: um gerador parado no `await for`
+  /// só atende o cancelamento quando chega outra sessão, e quem cancela
+  /// ficaria esperando.
+  Stream<String?> watchUserId() {
+    StreamSubscription<void>? sessions;
+    late final StreamController<String?> controller;
+    Future<void> emit() async {
+      final userId = await _remote.currentUserId();
+      if (controller.hasListener) controller.add(userId);
+    }
+
+    controller = StreamController<String?>(
+      onListen: () {
+        sessions = _remote.sessionReady.listen((_) => emit());
+        emit();
+      },
+      onCancel: () => sessions?.cancel(),
     );
     return controller.stream;
   }
@@ -307,7 +374,19 @@ class SyncService {
     var sent = 0;
     var failed = 0;
     var skipped = 0;
-    DateTime? nextRetryAt;
+    var conflicts = 0;
+    // Próxima tentativa de cada item, pelo id. Um item descartado depois por
+    // conflito sai daqui e não agenda nada.
+    final retries = <int, DateTime>{};
+    // Próxima tentativa dos arquivos das fotos (B23).
+    DateTime? fileRetryAt;
+    DateTime? nextRetryAt() => retries.values.fold<DateTime?>(
+          fileRetryAt,
+          (earliest, at) =>
+              earliest == null || at.isBefore(earliest) ? at : earliest,
+        );
+    // Itens descartados junto com o registro de que dependiam.
+    final discarded = <int>{};
 
     // Item preso a outro (registro pai, item anterior do mesmo registro, dono
     // deslogado) não agenda nada: quem o destrava é o agendamento do outro.
@@ -317,12 +396,12 @@ class SyncService {
         entry.attempts + extraAttempts,
         entry.lastAttemptAt ?? _clock(),
       );
-      if (at != null && (nextRetryAt == null || at.isBefore(nextRetryAt!))) {
-        nextRetryAt = at;
-      }
+      if (at != null) retries[entry.id] = at;
     }
 
     for (final entry in items) {
+      if (discarded.contains(entry.id)) continue;
+
       // Item de outro usuário: o RLS exige que o dono esteja logado, então ele
       // espera o dono voltar e segura o que depende dele. Itens sem dono são
       // anteriores à v2 do banco e vão com quem estiver logado.
@@ -382,9 +461,32 @@ class SyncService {
           sent: sent,
           failed: failed,
           skipped: skipped,
+          conflicts: conflicts,
           interruptedBy: e,
-          nextRetryAt: nextRetryAt,
+          nextRetryAt: nextRetryAt(),
         );
+      } on SyncConflictException catch (e) {
+        // Não adianta tentar de novo: a versão do servidor vence (B22).
+        // Se o registro saiu do alcance, o que depende dele também não vai
+        // passar, e enquanto estiver na fila o protegeria da baixada.
+        final dependents = e.unreachable
+            ? await _dependentsOf(entry)
+            : const <OutboxEntry>[];
+        await _outbox.markConflict(
+          entry,
+          e.message,
+          remoteTable: operation.table,
+          at: startedAt,
+          // Itens sem dono (anteriores à v2) vão com quem está logado.
+          userId: entry.userId ?? userId,
+          discard: [for (final d in dependents) d.id],
+        );
+        for (final d in dependents) {
+          discarded.add(d.id);
+          retries.remove(d.id);
+        }
+        conflicts++;
+        continue;
       } catch (e) {
         await _outbox.markFailed(entry.id, _describe(e), at: startedAt);
         failed++;
@@ -417,8 +519,9 @@ class SyncService {
           sent: sent,
           failed: failed,
           skipped: skipped,
+          conflicts: conflicts,
           interruptedBy: e,
-          nextRetryAt: nextRetryAt,
+          nextRetryAt: nextRetryAt(),
         );
       } catch (e) {
         // Erro do servidor ou linha inválida: o que já foi gravado fica, e a
@@ -428,14 +531,54 @@ class SyncService {
       }
     }
 
+    // Arquivos das fotos (B23): depois da fila, porque a linha da foto precisa
+    // estar no servidor antes do arquivo, e depois da baixada, para um envio
+    // lento ou interrompido não atrasar nem impedir as novidades do servidor
+    // (e para não subir a foto que a baixada acabou de apagar).
+    var uploaded = 0;
+    var uploadFailed = 0;
+    SyncNetworkException? uploadInterruptedBy;
+    final uploader = _uploader;
+    if (uploader != null) {
+      final files = await uploader.run(userId: userId);
+      uploaded = files.uploaded;
+      uploadFailed = files.failed;
+      fileRetryAt = files.nextRetryAt;
+      uploadInterruptedBy = files.interruptedBy;
+    }
+
     return SyncResult(
       sent: sent,
       failed: failed,
       skipped: skipped,
-      nextRetryAt: nextRetryAt,
+      conflicts: conflicts,
+      uploaded: uploaded,
+      uploadFailed: uploadFailed,
+      uploadInterruptedBy: uploadInterruptedBy,
+      nextRetryAt: nextRetryAt(),
       pulled: pulled,
       pullError: pullError,
     );
+  }
+
+  /// Outros itens não enviados do mesmo registro de [entry] ou que apontam
+  /// para ele (por exemplo, fotos da ordem).
+  Future<List<OutboxEntry>> _dependentsOf(OutboxEntry entry) async {
+    final id = entry.entityId;
+    return [
+      for (final other in await _outbox.listUnsent())
+        if (other.id != entry.id &&
+            (other.entityId == id || _references(other, id)))
+          other,
+    ];
+  }
+
+  bool _references(OutboxEntry entry, String id) {
+    try {
+      return _mapper.referencedIds(_mapper.toRemote(entry)).contains(id);
+    } on FormatException {
+      return false;
+    }
   }
 
   static String _describe(Object error) =>
