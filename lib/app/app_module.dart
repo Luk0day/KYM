@@ -17,6 +17,8 @@ import '../modules/orders/domain/usecases/duplicate_preventive.dart';
 import '../modules/orders/domain/usecases/schedule_preventive.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
 import '../modules/orders/orders_module.dart';
+import '../modules/photos/domain/services/photo_capture_service.dart';
+import '../modules/photos/photos_module.dart';
 import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
@@ -62,6 +64,7 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
+    this.photoCaptureFactory,
     this.storeAssignmentDataSourceFactory,
     this.storeCodeDataSourceFactory,
     this.signatureImageStoreFactory,
@@ -89,6 +92,9 @@ class AppModule extends Module {
 
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Troca a câmera das fotos do serviço nos testes; em produção fica nulo.
+  final PhotoCaptureService Function()? photoCaptureFactory;
 
   /// Leitura online das atribuições de loja (B29). Nula nos testes e no modo
   /// fake, que usam as contas de teste.
@@ -220,6 +226,7 @@ class AppModule extends Module {
           codeDataSourceFactory: storeCodeDataSourceFactory,
         ),
       )
+      ..module(PhotosModule(captureFactory: photoCaptureFactory))
       ..module(QrCodesModule())
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
