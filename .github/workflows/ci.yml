@@ -72,15 +72,15 @@ jobs:
           fi
           exit "$status"
 
-  # Fora do caminho de push e PR: com SQLite nativo, a coleta trava com
-  # frequência e gastava 10 min por run sem gerar o relatório. Roda no push
-  # para a develop e sob demanda, um arquivo de teste por vez, e não reprova.
+  # Só sob demanda (Actions > Quality CI > Run workflow) e sem reprovar. Com a
+  # coleta de cobertura, o flutter_tester cai (segmentation fault) ao fechar
+  # arquivos de teste que usam SQLite nativo, mesmo com todos os testes
+  # passando, e o flutter test fica esperando até o timeout, sem gerar o
+  # relatório. Acontecia em quase toda run e gastava 10 min de cada uma;
+  # rodar um arquivo por vez (--concurrency=1) não resolve.
   coverage:
     name: Coverage
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
-      github.ref == 'refs/heads/fix/ci-tempo-e-download-sqlite'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -115,7 +115,7 @@ jobs:
         id: coverage
         continue-on-error: true
         timeout-minutes: 10
-        run: timeout 9m flutter test --coverage --concurrency=1
+        run: timeout 9m flutter test --coverage
 
       - name: Warn when coverage is missing
         if: steps.coverage.outcome == 'failure'
