@@ -28,9 +28,12 @@ import '../orders/domain/entities/maintenance_order.dart';
 import '../orders/domain/usecases/duplicate_preventive.dart';
 import '../orders/domain/usecases/maintenance_record_usecases.dart';
 import '../orders/domain/usecases/schedule_preventive.dart';
+import '../orders/domain/usecases/signature_usecases.dart';
 import '../orders/presenter/controllers/maintenance_record_controller.dart';
 import '../orders/presenter/controllers/schedule_preventive_controller.dart';
+import '../orders/presenter/controllers/signature_capture_controller.dart';
 import '../orders/presenter/pages/maintenance_record_page.dart';
+import '../orders/presenter/pages/signature_capture_page.dart';
 import '../orders/presenter/widgets/schedule_preventive_sheet.dart';
 import '../qr_codes/presenter/controllers/qr_stores_controller.dart';
 import '../qr_codes/presenter/controllers/store_qr_codes_controller.dart';
@@ -310,6 +313,7 @@ class HomeModule extends Module {
               SaveOrderNotes saveNotes,
               SubmitOrderDraft submit,
               SessionController session,
+              WatchOrderSignature watchSignature,
             ) => MaintenanceRecordController(
               watch,
               start,
@@ -317,6 +321,7 @@ class HomeModule extends Module {
               saveNotes,
               submit,
               session,
+              watchSignature: watchSignature,
             ),
           );
         },
@@ -328,7 +333,33 @@ class HomeModule extends Module {
             _ => 'Voltar',
           },
           onBack: () => context.pop(),
-          // TODO(B39): seguir para a coleta de assinatura.
+          onConclude: () =>
+              context.pushNamed(HomeRoutes.assinatura(state.params['id']!)),
+        ),
+      )
+      ..route(
+        HomeRoutes.assinaturaPath,
+        guards: [_authGuard],
+        provide: (scoped) {
+          scoped.addChangeNotifier<SignatureCaptureController>(
+            (
+              WatchMaintenanceRecord watch,
+              WatchOrderSignature watchSignature,
+              SaveSignature save,
+              SessionController session,
+            ) => SignatureCaptureController(
+              watch,
+              watchSignature,
+              save,
+              session,
+            ),
+          );
+        },
+        child: (context, state) => SignatureCapturePage(
+          orderId: state.params['id']!,
+          controller: context.read<SignatureCaptureController>(),
+          onBack: () => context.pop(),
+          onSaved: () => context.pop(),
         ),
       )
       // QR Codes de uma loja (B47): só o gestor, por cima da casca.

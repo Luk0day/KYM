@@ -12,6 +12,7 @@ abstract final class HomeRoutes {
   static const String lojaPath = '/lojas/:id';
   static const String equipamentoPath = '/equipamentos/:id';
   static const String registroPath = '/ordens/:id/registro';
+  static const String assinaturaPath = '/ordens/:id/assinatura';
   static const String qrCodesLojaPath = '/qr-codes/:id';
 
   // Cadastro do gestor (B29), por cima da casca.
@@ -36,6 +37,10 @@ abstract final class HomeRoutes {
 
   /// Registro de manutenção da ordem (B36), por cima da casca.
   static String registro(String orderId) => '$root/ordens/$orderId/registro';
+
+  /// Assinatura do responsável (B39), por cima do registro.
+  static String assinatura(String orderId) =>
+      '$root/ordens/$orderId/assinatura';
 
   static const String novaLoja = '$root$novaLojaPath';
   static String editarLoja(String id) => '$root/gestao/lojas/$id/editar';

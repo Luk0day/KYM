@@ -6,8 +6,10 @@ import 'package:flutter/widgets.dart';
 import '../../../auth/domain/entities/authenticated_user.dart';
 import '../../../auth/presenter/controllers/session_controller.dart';
 import '../../domain/entities/maintenance_record.dart';
+import '../../domain/entities/order_signature.dart';
 import '../../domain/rules/maintenance_record_rules.dart';
 import '../../domain/usecases/maintenance_record_usecases.dart';
+import '../../domain/usecases/signature_usecases.dart';
 
 enum MaintenanceRecordStatus { loading, ready, notFound, error }
 
@@ -21,6 +23,7 @@ class MaintenanceRecordController extends ChangeNotifier {
     this._saveNotes,
     this._submit,
     this._session, {
+    this._watchSignature,
     this.notesDebounce = const Duration(milliseconds: 500),
   }) {
     notes.addListener(_onNotesEdited);
@@ -32,6 +35,9 @@ class MaintenanceRecordController extends ChangeNotifier {
   final SaveOrderNotes _saveNotes;
   final SubmitOrderDraft _submit;
   final SessionController _session;
+
+  /// Assinatura do responsável (B39). Nulo: o registro não a mostra.
+  final WatchOrderSignature? _watchSignature;
 
   /// Espera sem digitar antes de gravar as observações.
   final Duration notesDebounce;
@@ -55,9 +61,14 @@ class MaintenanceRecordController extends ChangeNotifier {
   AuthenticatedUser? _user;
   bool _filling = false;
   bool _disposed = false;
+  OrderSignature? _signature;
+  StreamSubscription<OrderSignature?>? _signatureSubscription;
 
   MaintenanceRecordStatus get status => _status;
   MaintenanceRecord? get record => _record;
+
+  /// Assinatura já coletada para a ordem, se houver (B39).
+  OrderSignature? get signature => _signature;
 
   /// A última gravação no aparelho falhou (o aviso some na próxima que der
   /// certo).
@@ -131,6 +142,11 @@ class MaintenanceRecordController extends ChangeNotifier {
   }
 
   void _subscribe() {
+    _signatureSubscription?.cancel();
+    _signatureSubscription = _watchSignature?.call(_orderId!).listen((value) {
+      _signature = value;
+      _notify();
+    }, onError: (Object _) {});
     _subscription?.cancel();
     _subscription = _watch(_orderId!).listen(
       (record) {
@@ -232,6 +248,7 @@ class MaintenanceRecordController extends ChangeNotifier {
     _disposed = true;
     _notesTimer?.cancel();
     _subscription?.cancel();
+    _signatureSubscription?.cancel();
     notes.dispose();
     if (orderId != null && userId != null && editable) {
       unawaited(

@@ -28,6 +28,8 @@ const String recordLoadErrorMessage =
     'Não foi possível carregar a ordem. Tente novamente.';
 const String recordSaveErrorMessage =
     'Não foi possível salvar a última alteração no aparelho. Tente de novo.';
+String signatureCollectedMessage(String signer) =>
+    'Assinatura de $signer coletada.';
 const String signatureUnavailableMessage =
     'Tudo pronto. A coleta de assinatura ainda não está disponível no app.';
 
@@ -228,8 +230,13 @@ class _MaintenanceRecordPageState extends State<MaintenanceRecordPage> {
   Widget _footer() {
     final missing = _controller.missingForCompletion;
     final canConclude = missing.isEmpty && widget.onConclude != null;
+    final signature = _controller.signature;
     final hints = missing.isEmpty
-        ? [if (widget.onConclude == null) signatureUnavailableMessage]
+        ? [
+            if (widget.onConclude == null) signatureUnavailableMessage,
+            if (widget.onConclude != null && signature != null)
+              signatureCollectedMessage(signature.signerName),
+          ]
         : missing.map(completionRequirementMessage).toList();
 
     return DecoratedBox(
