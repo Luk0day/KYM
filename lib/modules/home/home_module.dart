@@ -17,10 +17,12 @@ import '../dashboard/domain/usecases/build_dashboard.dart';
 import '../dashboard/domain/usecases/build_done_by_week.dart';
 import '../dashboard/presenter/controllers/dashboard_controller.dart';
 import '../dashboard/presenter/pages/dashboard_page.dart';
-import '../equipment/presenter/controllers/equipment_detail_controller.dart';
-import '../equipment/presenter/controllers/equipment_list_controller.dart';
 import '../equipment/domain/repositories/equipment_repository.dart';
+import '../equipment/presenter/controllers/equipment_detail_controller.dart';
+import '../equipment/presenter/controllers/equipment_form_controller.dart';
+import '../equipment/presenter/controllers/equipment_list_controller.dart';
 import '../equipment/presenter/pages/equipment_detail_page.dart';
+import '../equipment/presenter/pages/equipment_form_page.dart';
 import '../equipment/presenter/utils/equipment_messages.dart';
 import '../orders/domain/entities/maintenance_order.dart';
 import '../orders/domain/usecases/duplicate_preventive.dart';
@@ -32,9 +34,15 @@ import '../qr_codes/presenter/controllers/store_qr_codes_controller.dart';
 import '../qr_codes/presenter/pages/qr_codes_page.dart';
 import '../qr_codes/presenter/pages/store_qr_codes_page.dart';
 import '../stores/domain/repositories/store_repository.dart';
+import '../stores/domain/usecases/watch_store_code_rejected.dart';
+import '../stores/domain/usecases/watch_store_detail.dart';
+import '../stores/presenter/controllers/store_assignments_controller.dart';
 import '../stores/presenter/controllers/store_detail_controller.dart';
+import '../stores/presenter/controllers/store_form_controller.dart';
 import '../stores/presenter/controllers/stores_controller.dart';
+import '../stores/presenter/pages/store_assignments_page.dart';
 import '../stores/presenter/pages/store_detail_page.dart';
+import '../stores/presenter/pages/store_form_page.dart';
 import '../stores/presenter/pages/stores_page.dart';
 import '../sync/presenter/controllers/sync_status_controller.dart';
 import '../sync/presenter/widgets/sync_status_badge.dart';
@@ -98,6 +106,27 @@ class HomeModule extends Module {
   static String? _authGuard(RouteState state) =>
       _currentRole() == null ? AuthRoutes.login : null;
 
+  /// Cadastro de lojas e equipamentos (B29): só o gestor. A RLS também só
+  /// aceita a escrita dele.
+  static final ModularGuard _managerGuard = RoleGuard(
+    allowed: {
+      for (final role in UserRole.values)
+        if (role.canEditStores) role,
+    },
+    currentRole: _currentRole,
+    fallbackRoute: _initialRoute,
+  ).call;
+
+  static bool _canManage() => _currentRole()?.canEditStores ?? false;
+
+  /// Abre o cadastro de loja; ao criar, mostra os detalhes da loja nova.
+  static Future<void> _createStore(BuildContext context) async {
+    final id = await context.pushNamed<String>(HomeRoutes.novaLoja);
+    if (id != null && context.mounted) {
+      await context.pushNamed(HomeRoutes.loja(id));
+    }
+  }
+
   static String? _shellGuard(RouteState state) {
     final role = _currentRole();
     if (role == null) return AuthRoutes.login;
@@ -118,20 +147,109 @@ class HomeModule extends Module {
         provide: (scoped) {
           scoped
             ..addChangeNotifier<StoreDetailController>(
-              StoreDetailController.new,
+              (WatchStoreDetail watch, WatchStoreCodeRejected rejected) =>
+                  StoreDetailController(watch, watchCodeRejected: rejected),
             )
             ..addChangeNotifier<EquipmentListController>(
               EquipmentListController.new,
             );
         },
-        child: (context, state) => StoreDetailPage(
-          storeId: state.params['id']!,
-          controller: context.read<StoreDetailController>(),
-          equipmentController: context.read<EquipmentListController>(),
-          canCheckIn: _currentRole()?.canCheckIn ?? false,
+        child: (context, state) {
+          final id = state.params['id']!;
+          final manage = _canManage();
+          return StoreDetailPage(
+            storeId: id,
+            controller: context.read<StoreDetailController>(),
+            equipmentController: context.read<EquipmentListController>(),
+            canCheckIn: _currentRole()?.canCheckIn ?? false,
+            onBack: () => context.pop(),
+            onEquipmentSelected: (equipment) =>
+                context.pushNamed(HomeRoutes.equipamento(equipment.id)),
+            onEdit: manage
+                ? () => context.pushNamed(HomeRoutes.editarLoja(id))
+                : null,
+            onManageAssignments: manage
+                ? () => context.pushNamed(HomeRoutes.atribuicoes(id))
+                : null,
+            onAddEquipment: manage
+                ? () => context.pushNamed(HomeRoutes.novoEquipamento(id))
+                : null,
+          );
+        },
+      )
+      // Cadastro do gestor (B29).
+      ..route(
+        HomeRoutes.novaLojaPath,
+        guards: [_managerGuard],
+        provide: (scoped) {
+          scoped.addChangeNotifier<StoreFormController>(
+            StoreFormController.new,
+          );
+        },
+        child: (context, _) => StoreFormPage(
+          controller: context.read<StoreFormController>(),
           onBack: () => context.pop(),
-          onEquipmentSelected: (equipment) =>
-              context.pushNamed(HomeRoutes.equipamento(equipment.id)),
+          onSaved: (store) => context.pop(store.id),
+        ),
+      )
+      ..route(
+        HomeRoutes.editarLojaPath,
+        guards: [_managerGuard],
+        provide: (scoped) {
+          scoped.addChangeNotifier<StoreFormController>(
+            StoreFormController.new,
+          );
+        },
+        child: (context, state) => StoreFormPage(
+          storeId: state.params['id']!,
+          controller: context.read<StoreFormController>(),
+          onBack: () => context.pop(),
+          onSaved: (_) => context.pop(),
+        ),
+      )
+      ..route(
+        HomeRoutes.atribuicoesPath,
+        guards: [_managerGuard],
+        provide: (scoped) {
+          scoped.addChangeNotifier<StoreAssignmentsController>(
+            StoreAssignmentsController.new,
+          );
+        },
+        child: (context, state) => StoreAssignmentsPage(
+          storeId: state.params['id']!,
+          controller: context.read<StoreAssignmentsController>(),
+          onBack: () => context.pop(),
+          onSaved: () => context.pop(),
+        ),
+      )
+      ..route(
+        HomeRoutes.novoEquipamentoPath,
+        guards: [_managerGuard],
+        provide: (scoped) {
+          scoped.addChangeNotifier<EquipmentFormController>(
+            EquipmentFormController.new,
+          );
+        },
+        child: (context, state) => EquipmentFormPage(
+          storeId: state.params['id']!,
+          controller: context.read<EquipmentFormController>(),
+          onBack: () => context.pop(),
+          onSaved: (_) => context.pop(),
+        ),
+      )
+      ..route(
+        HomeRoutes.editarEquipamentoPath,
+        guards: [_managerGuard],
+        provide: (scoped) {
+          scoped.addChangeNotifier<EquipmentFormController>(
+            EquipmentFormController.new,
+          );
+        },
+        child: (context, state) => EquipmentFormPage(
+          equipmentId: state.params['id']!,
+          controller: context.read<EquipmentFormController>(),
+          onBack: () => context.pop(),
+          onSaved: (_) => context.pop(),
         ),
       )
       // Detalhe do equipamento (B28): qualquer perfil logado; a lista da loja
@@ -146,12 +264,17 @@ class HomeModule extends Module {
         },
         child: (context, state) {
           final user = inject<SessionController>().user;
+          final id = state.params['id']!;
+          final role = user?.role ?? UserRole.lojista;
           return EquipmentDetailPage(
-            equipmentId: state.params['id']!,
+            equipmentId: id,
             controller: context.read<EquipmentDetailController>(),
-            role: user?.role ?? UserRole.lojista,
+            role: role,
             currentUserId: user?.id,
             onBack: () => context.pop(),
+            onEdit: role.canEditEquipment
+                ? () => context.pushNamed(HomeRoutes.editarEquipamento(id))
+                : null,
             onSchedulePreventive: _canSchedule
                 ? () => _openSchedule(
                     context,
@@ -228,6 +351,7 @@ class HomeModule extends Module {
               controller: context.read<StoresController>(),
               onStoreSelected: (store) =>
                   context.pushNamed(HomeRoutes.loja(store.id)),
+              onCreateStore: _canManage() ? () => _createStore(context) : null,
               syncIndicator: _syncBadge(),
             ),
           )

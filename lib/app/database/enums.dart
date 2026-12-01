@@ -62,7 +62,11 @@ enum PhotoUploadStatus {
 enum OutboxOperation { insert, update, delete }
 
 /// Entidade a que a operação da outbox se refere.
-enum OutboxEntity { store, equipment, maintenanceOrder, photo }
+///
+/// `storeAssignment` (B29) não tem espelho local: a atribuição de técnicos e
+/// lojistas às lojas é gerida só online, mas o envio passa pela fila para
+/// esperar a loja criada offline chegar ao servidor.
+enum OutboxEntity { store, equipment, maintenanceOrder, photo, storeAssignment }
 
 /// Estado do item na fila.
 enum OutboxStatus { pending, processing, failed, done }

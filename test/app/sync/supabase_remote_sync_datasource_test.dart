@@ -158,6 +158,47 @@ void main() {
       expect(requests.single.url.queryParameters['id'], 'eq.p1');
     });
 
+    const assignment = {'store_id': 's1', 'user_id': 'u1'};
+
+    test('atribuição: inserção ignora duplicados pela chave composta',
+        () async {
+      await dataSource.push(
+        const RemoteOperation(
+          kind: RemoteOperationKind.insert,
+          table: 'store_assignments',
+          id: 's1:u1',
+          data: assignment,
+          keyColumns: ['store_id', 'user_id'],
+        ),
+      );
+
+      final request = requests.single;
+      expect(request.method, 'POST');
+      expect(request.url.path, '/rest/v1/store_assignments');
+      expect(request.url.queryParameters['on_conflict'], 'store_id,user_id');
+      expect(jsonDecode(request.body), assignment);
+    });
+
+    test('atribuição: exclusão filtra pelas duas colunas da chave', () async {
+      respond = (_) async => http.Response('', 204);
+
+      await dataSource.push(
+        const RemoteOperation(
+          kind: RemoteOperationKind.delete,
+          table: 'store_assignments',
+          id: 's1:u1',
+          data: assignment,
+          keyColumns: ['store_id', 'user_id'],
+        ),
+      );
+
+      final request = requests.single;
+      expect(request.method, 'DELETE');
+      expect(request.url.queryParameters['store_id'], 'eq.s1');
+      expect(request.url.queryParameters['user_id'], 'eq.u1');
+      expect(request.url.queryParameters.containsKey('id'), isFalse);
+    });
+
     test('recusa do RLS é erro do servidor com o código', () async {
       respond = (_) async => jsonResponse({
             'code': '42501',

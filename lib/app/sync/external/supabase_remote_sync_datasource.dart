@@ -90,13 +90,21 @@ class SupabaseRemoteSyncDataSource implements RemoteSyncDataSource {
       case RemoteOperationKind.insert:
         // ON CONFLICT DO NOTHING: reenviar não duplica e não exige permissão
         // de UPDATE (o lojista, por exemplo, só insere chamados).
-        await table.upsert(op.data, onConflict: 'id', ignoreDuplicates: true);
+        await table.upsert(
+          op.data,
+          onConflict: op.keyColumns.join(','),
+          ignoreDuplicates: true,
+        );
       case RemoteOperationKind.update:
-        final changes = Map.of(op.data)..remove('id');
+        final changes = Map.of(op.data)
+          ..removeWhere((column, _) => op.keyColumns.contains(column));
         if (changes.isEmpty) return;
         // O RLS não dá erro numa atualização bloqueada: só não altera nada.
         // Pedir a linha de volta é o jeito de perceber isso.
-        final rows = await table.update(changes).eq('id', op.id).select('id');
+        final rows = await table
+            .update(changes)
+            .match(op.key)
+            .select(op.keyColumns.join(','));
         if (rows.isEmpty && op.table == 'maintenance_orders') {
           // A ordem saiu do alcance de quem a alterava offline: o gestor a
           // reatribuiu (a RLS passa a esconder a linha) ou a apagou. Tentar de
@@ -117,7 +125,7 @@ class SupabaseRemoteSyncDataSource implements RemoteSyncDataSource {
           );
         }
       case RemoteOperationKind.delete:
-        await table.delete().eq('id', op.id);
+        await table.delete().match(op.key);
     }
   }
 }
