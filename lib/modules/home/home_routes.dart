@@ -12,6 +12,7 @@ abstract final class HomeRoutes {
   static const String lojaPath = '/lojas/:id';
   static const String equipamentoPath = '/equipamentos/:id';
   static const String registroPath = '/ordens/:id/registro';
+  static const String qrCodesLojaPath = '/qr-codes/:id';
 
   // Cadastro do gestor (B29), por cima da casca.
   static const String novaLojaPath = '/gestao/lojas/nova';
@@ -43,6 +44,9 @@ abstract final class HomeRoutes {
       '$root/gestao/lojas/$storeId/equipamentos/novo';
   static String editarEquipamento(String id) =>
       '$root/gestao/equipamentos/$id/editar';
+
+  /// QR Codes de uma loja (gestor), por cima da casca.
+  static String qrCodesLoja(String id) => '$qrCodes/$id';
 
   static String of(AppDestination destination) => switch (destination) {
     AppDestination.painel => painel,

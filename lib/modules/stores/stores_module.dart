@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../app/database/daos/outbox_dao.dart';
 import '../../app/database/daos/stores_dao.dart';
+import '../../app/sync/sync_service.dart';
 import 'domain/repositories/store_assignment_repository.dart';
 import 'domain/repositories/store_list_repository.dart';
 import 'domain/repositories/store_write_repository.dart';
@@ -23,11 +24,16 @@ import 'infra/repositories/store_assignment_repository_impl.dart';
 import 'infra/repositories/store_list_repository_impl.dart';
 import 'infra/repositories/store_write_repository_impl.dart';
 import 'infra/services/noop_store_sync_trigger.dart';
+import 'infra/services/sync_service_store_sync_trigger.dart';
 
 /// Dependências das telas de lojas (as rotas ficam na casca, no
 /// `HomeModule`). Exige o `AppDatabase` e os DAOs registrados no `AppModule`.
 class StoresModule extends Module {
-  StoresModule({this.assignmentDataSourceFactory});
+  StoresModule({this.syncService, this.assignmentDataSourceFactory});
+
+  /// Sincronização do app (B19/B20). Nula no modo fake, que não sincroniza:
+  /// aí a tela não afirma que os dados estão em dia.
+  final SyncService? syncService;
 
   /// Leitura online das atribuições (B29). Sem ela, usa as contas do modo
   /// fake, como nos testes.
@@ -35,11 +41,15 @@ class StoresModule extends Module {
 
   @override
   void register(ModularContext c) {
+    final sync = syncService;
     c
       ..addLazySingleton<StoreLocalDataSource>(DriftStoreLocalDataSource.new)
       ..addLazySingleton<StoreListRepository>(StoreListRepositoryImpl.new)
-      // TODO(B20): trocar pelo serviço de sincronização real.
-      ..addLazySingleton<StoreSyncTrigger>(NoopStoreSyncTrigger.new)
+      ..addLazySingleton<StoreSyncTrigger>(
+        () => sync == null
+            ? NoopStoreSyncTrigger()
+            : SyncServiceStoreSyncTrigger(sync),
+      )
       ..addLazySingleton<WatchStores>(WatchStores.new)
       ..addLazySingleton<WatchStoreDetail>(WatchStoreDetail.new)
       ..addLazySingleton<FilterStores>(FilterStores.new)
