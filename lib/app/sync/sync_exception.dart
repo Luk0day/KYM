@@ -17,6 +17,17 @@ class SyncNetworkException extends SyncException {
   String toString() => 'Falha de rede: $message';
 }
 
+/// A rede respondeu, mas o envio não terminou no prazo (conexão lenta, arquivo
+/// grande). Para a fila é igual a [SyncNetworkException]; o envio dos arquivos
+/// (B23) gasta uma tentativa e passa ao próximo, para um arquivo que nunca
+/// cabe no prazo não segurar os outros.
+class SyncTimeoutException extends SyncNetworkException {
+  const SyncTimeoutException(super.message);
+
+  @override
+  String toString() => 'Tempo esgotado: $message';
+}
+
 /// O servidor recusou a operação: RLS, restrição violada, payload inválido.
 /// O item é marcado como falho e a fila segue.
 class SyncServerException extends SyncException {

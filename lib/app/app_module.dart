@@ -99,8 +99,8 @@ class AppModule extends Module {
         // Indicador de sync (B21): estado global, um só no app.
         ..addLazySingleton<ConnectivityMonitor>(connectivityMonitorFactory)
         ..addLazySingleton<SyncGateway>(
-          (OutboxDao outbox, SyncConflictsDao conflicts) =>
-              SyncGatewayImpl(outbox, sync, conflicts),
+          (OutboxDao outbox, SyncConflictsDao conflicts, PhotosDao photos) =>
+              SyncGatewayImpl(outbox, sync, conflicts, photos),
         )
         ..addLazySingleton<WatchSyncStatus>(
           (ConnectivityMonitor monitor, SyncGateway gateway) =>
