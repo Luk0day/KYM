@@ -5,11 +5,12 @@ import '../tables.dart';
 
 part 'photos_dao.g.dart';
 
-@DriftAccessor(tables: [Photos, Outbox, MaintenanceOrders])
+@DriftAccessor(tables: [Photos, Outbox, MaintenanceOrders, OrphanFiles])
 class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
   PhotosDao(super.db);
 
-  /// Estados em que o arquivo ainda não chegou ao Storage.
+  /// Estados em que o arquivo ainda não chegou ao Storage e ainda pode
+  /// chegar (`missing` fica de fora: o arquivo não existe mais).
   static const _notUploaded = [
     PhotoUploadStatus.pending,
     PhotoUploadStatus.uploading,
@@ -117,6 +118,29 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
         );
       });
 
+  /// Fim do envio sem sucesso e sem volta: [PhotoUploadStatus.missing]
+  /// (o arquivo local não existe mais) ou [PhotoUploadStatus.rejected] (o
+  /// Storage recusa o arquivo de vez). Fica fora das contagens e do "Tentar de
+  /// novo"; o erro fica para o diagnóstico.
+  Future<void> markUploadFinal(
+    String id,
+    PhotoUploadStatus status,
+    String error, {
+    required DateTime at,
+  }) {
+    assert(
+      status == PhotoUploadStatus.missing ||
+          status == PhotoUploadStatus.rejected,
+    );
+    return (update(photos)..where((p) => p.id.equals(id))).write(
+      PhotosCompanion(
+        uploadStatus: Value(status),
+        uploadError: Value(error),
+        lastUploadAt: Value(at),
+      ),
+    );
+  }
+
   /// "Tentar de novo" (B21): devolve à fila os arquivos que falharam, com as
   /// tentativas zeradas.
   Future<int> resetFailedUploads() => (update(photos)
@@ -130,13 +154,13 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
   );
 
   /// Arquivos esperando envio cuja linha já está no servidor. Enquanto a linha
-  /// espera na outbox, ela já conta lá; assim cada foto conta uma vez só no
-  /// indicador (B21).
+  /// (ou uma alteração dela) espera na outbox, ela já conta lá; assim cada
+  /// foto conta uma vez só no indicador (B21).
   Stream<int> watchPendingUploadCount() => _watchCount(
         (p) =>
             p.localPath.isNotNull() &
             p.uploadStatus.isIn(_notUploaded.map((s) => s.name)) &
-            p.syncedAt.isNotNull(),
+            _rowOnServer(p),
       );
 
   /// Arquivos cujo envio falhou.
@@ -180,6 +204,39 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
   Future<void> clearLocalPath(String id) =>
       (update(photos)..where((p) => p.id.equals(id)))
           .write(const PhotosCompanion(localPath: Value(null)));
+
+  /// Arquivos de fotos apagadas que já podem sair do aparelho: os que já
+  /// estavam no Storage e os que nunca subiram mas foram apagados antes de
+  /// [unsentBefore] (até lá, são a única cópia da foto). Um caminho que voltou
+  /// a ser de uma foto (o mesmo arquivo gravado de novo) deixa de ser órfão e
+  /// sai da lista de vez.
+  Future<List<String>> listReleasableOrphanFiles({
+    required DateTime unsentBefore,
+  }) =>
+      transaction(() async {
+        await (delete(orphanFiles)
+              ..where(
+                (f) => existsQuery(
+                  select(photos)..where((p) => p.localPath.equalsExp(f.path)),
+                ),
+              ))
+            .go();
+        final rows = await (select(orphanFiles)
+              ..where(
+                (f) =>
+                    f.uploaded.equals(true) |
+                    f.detectedAt.isSmallerThanValue(unsentBefore),
+              ))
+            .get();
+        return [for (final row in rows) row.path];
+      });
+
+  /// Todos os arquivos órfãos ainda no aparelho, para diagnóstico e testes.
+  Future<List<OrphanFile>> listOrphanFiles() => select(orphanFiles).get();
+
+  /// O arquivo foi apagado do aparelho.
+  Future<void> forgetOrphanFile(String path) =>
+      (delete(orphanFiles)..where((f) => f.path.equals(path))).go();
 
   Stream<int> _watchCount(Expression<bool> Function($PhotosTable p) filter) {
     final count = photos.id.count();

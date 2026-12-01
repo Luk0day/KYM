@@ -203,3 +203,21 @@ class SyncConflicts extends Table {
   /// Quando o usuário tocou em "Entendi". Nulo enquanto o aviso está ativo.
   DateTimeColumn get dismissedAt => dateTime().nullable()();
 }
+
+/// Arquivos de fotos que ficaram no aparelho sem linha (B23): a foto foi
+/// apagada, por exemplo pela cascata da ordem removida na baixada. Quem
+/// preenche é o trigger `photos_orphan_file` (veja `AppDatabase`); o envio das
+/// fotos apaga cada arquivo e tira a linha daqui.
+@DataClassName('OrphanFile')
+class OrphanFiles extends Table {
+  TextColumn get path => text()();
+
+  /// O arquivo já estava no Storage quando a foto foi apagada. Se não
+  /// estava, esta é a única cópia: ela fica um tempo no aparelho antes de ser
+  /// apagada (veja `PhotoUploader.unsentOrphanRetention`).
+  BoolColumn get uploaded => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get detectedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {path};
+}

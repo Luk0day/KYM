@@ -15,27 +15,47 @@ void main() {
     StorageException storage(String? status) =>
         StorageException('falhou', statusCode: status);
 
-    test('sem resposta, sessão, limite e servidor fora: falha de rede', () {
+    test('sem conexão, sessão, limite e servidor fora: falha de rede', () {
       for (final status in [
-        null,
         'SocketException',
         'ClientException',
+        'HttpException',
+        'HandshakeException',
         '401',
-        '408',
         '429',
         '500',
         '503',
       ]) {
+        final error = classifyStorageError(storage(status));
+        expect(error, isA<SyncNetworkException>(), reason: status);
+        expect(error, isNot(isA<SyncTimeoutException>()), reason: status);
+      }
+    });
+
+    test('prazo esgotado: tempo esgotado, que gasta tentativa', () {
+      for (final status in ['TimeoutException', '408']) {
         expect(
           classifyStorageError(storage(status)),
-          isA<SyncNetworkException>(),
-          reason: '$status',
+          isA<SyncTimeoutException>(),
+          reason: status,
         );
+      }
+      expect(
+        classifyStorageError(TimeoutException('x')),
+        isA<SyncTimeoutException>(),
+      );
+    });
+
+    test('defeito sem resposta HTTP não é falha de rede', () {
+      for (final status in [null, 'TypeError', 'FormatException']) {
+        final error = classifyStorageError(storage(status));
+        expect(error, isA<SyncServerException>(), reason: '$status');
+        expect((error as SyncServerException).code, status);
       }
     });
 
     test('recusas do servidor: erro com o código', () {
-      for (final status in ['400', '403', '404', '409', '413']) {
+      for (final status in ['400', '403', '404', '409', '413', '415']) {
         final error = classifyStorageError(storage(status));
         expect(error, isA<SyncServerException>(), reason: status);
         expect((error as SyncServerException).code, status);
@@ -144,12 +164,46 @@ void main() {
       );
     });
 
-    test('servidor fora do ar e demora viram falha de rede', () async {
+    test('servidor fora do ar vira falha de rede; demora, tempo esgotado',
+        () async {
       respond = (_) async => http.Response('{"message":"down"}', 503);
-      await expectLater(upload(), throwsA(isA<SyncNetworkException>()));
+      await expectLater(
+        upload(),
+        throwsA(
+          allOf(
+            isA<SyncNetworkException>(),
+            isNot(isA<SyncTimeoutException>()),
+          ),
+        ),
+      );
 
       respond = (_) => Completer<http.Response>().future;
-      await expectLater(upload(), throwsA(isA<SyncNetworkException>()));
+      await expectLater(upload(), throwsA(isA<SyncTimeoutException>()));
+    });
+
+    test('arquivo grande recusado pelo limite do bucket', () async {
+      respond = (_) async => http.Response(
+            '{"statusCode":"413","error":"Payload too large",'
+            '"message":"The object exceeded the maximum allowed size"}',
+            413,
+          );
+
+      await expectLater(
+        upload(),
+        throwsA(
+          isA<SyncServerException>().having((e) => e.code, 'code', '413'),
+        ),
+      );
+    });
+
+    test('o prazo cresce com o tamanho do arquivo', () {
+      final slow = SupabaseRemoteFileStorage(
+        client,
+        timeout: const Duration(seconds: 60),
+        minBytesPerSecond: 64 * 1024,
+      );
+      expect(slow.timeoutFor(0), const Duration(seconds: 60));
+      expect(slow.timeoutFor(9 * 1024 * 1024), const Duration(seconds: 204));
     });
   });
 }

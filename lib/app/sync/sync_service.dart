@@ -22,6 +22,7 @@ class SyncResult {
     this.uploaded = 0,
     this.uploadFailed = 0,
     this.interruptedBy,
+    this.uploadInterruptedBy,
     this.nextRetryAt,
     this.pulled,
     this.pullError,
@@ -51,6 +52,12 @@ class SyncResult {
   /// fila foi percorrida inteira.
   final SyncNetworkException? interruptedBy;
 
+  /// A rede caiu (ou parou de andar) no envio dos arquivos das fotos (B23),
+  /// que vem depois da fila e da baixada. Fica separado de [interruptedBy]:
+  /// a fila e a baixada terminaram, então a rodada não conta como offline;
+  /// os arquivos restantes esperam o próximo gatilho.
+  final SyncNetworkException? uploadInterruptedBy;
+
   /// Quando há item falho a tentar de novo. Nulo se não há.
   final DateTime? nextRetryAt;
 
@@ -69,9 +76,14 @@ class SyncResult {
   /// a própria contagem na outbox.
   bool get reachedServer => !interrupted && pullError == null;
 
-  /// Chegou ao servidor e ele não recusou nada nesta rodada, nem operação
-  /// nem foto: é o "último envio bem-sucedido" do indicador (B21).
-  bool get succeeded => reachedServer && failed == 0 && uploadFailed == 0;
+  /// Chegou ao servidor, ele não recusou nada nesta rodada, nem operação nem
+  /// foto, e todos os arquivos que podiam subir subiram: é o "último envio
+  /// bem-sucedido" do indicador (B21).
+  bool get succeeded =>
+      reachedServer &&
+      failed == 0 &&
+      uploadFailed == 0 &&
+      uploadInterruptedBy == null;
 
   SyncResult operator +(SyncResult other) => SyncResult(
         sent: sent + other.sent,
@@ -81,6 +93,7 @@ class SyncResult {
         uploaded: uploaded + other.uploaded,
         uploadFailed: uploadFailed + other.uploadFailed,
         interruptedBy: other.interruptedBy,
+        uploadInterruptedBy: other.uploadInterruptedBy,
         nextRetryAt: other.nextRetryAt,
         pulled: switch ((pulled, other.pulled)) {
           (final a?, final b?) => a + b,
@@ -93,7 +106,7 @@ class SyncResult {
   String toString() => 'SyncResult(sent: $sent, failed: $failed, '
       'skipped: $skipped, conflicts: $conflicts, uploaded: $uploaded, '
       'uploadFailed: $uploadFailed, interrupted: $interrupted, '
-      'pulled: $pulled'
+      'uploadInterrupted: ${uploadInterruptedBy != null}, pulled: $pulled'
       '${pullError == null ? '' : ', pullError: $pullError'})';
 }
 
@@ -130,10 +143,11 @@ class SyncProgress {
 /// - Só vão os itens do usuário logado (o RLS exige que o dono os envie); os
 ///   de outro usuário esperam ele entrar de novo.
 /// - Itens concluídos há mais de [doneRetention] são apagados.
-/// - Depois da fila, sobe os arquivos das fotos cuja linha já chegou ao
-///   servidor (B23), com o [PhotoUploader], se houver.
 /// - Depois do envio, faz a baixada (B20) com o [IncrementalPuller], se
 ///   houver. Enviar antes garante que o servidor já tem as alterações locais.
+/// - Por último, sobe os arquivos das fotos cuja linha já chegou ao servidor
+///   (B23), com o [PhotoUploader], se houver. Um arquivo lento ou a rede
+///   caindo no envio dele não impedem a baixada.
 class SyncService {
   SyncService({
     required this._outbox,
@@ -491,31 +505,6 @@ class SyncService {
 
     await _outbox.purgeDone(olderThan: _clock().subtract(doneRetention));
 
-    // Arquivos das fotos (B23): depois da fila, porque a linha da foto precisa
-    // estar no servidor antes do arquivo.
-    var uploaded = 0;
-    var uploadFailed = 0;
-    final uploader = _uploader;
-    if (uploader != null) {
-      final files = await uploader.run(userId: userId);
-      uploaded = files.uploaded;
-      uploadFailed = files.failed;
-      fileRetryAt = files.nextRetryAt;
-      final interrupted = files.interruptedBy;
-      if (interrupted != null) {
-        return SyncResult(
-          sent: sent,
-          failed: failed,
-          skipped: skipped,
-          conflicts: conflicts,
-          uploaded: uploaded,
-          uploadFailed: uploadFailed,
-          interruptedBy: interrupted,
-          nextRetryAt: nextRetryAt(),
-        );
-      }
-    }
-
     final puller = _puller;
     PullResult? pulled;
     String? pullError;
@@ -531,8 +520,6 @@ class SyncService {
           failed: failed,
           skipped: skipped,
           conflicts: conflicts,
-          uploaded: uploaded,
-          uploadFailed: uploadFailed,
           interruptedBy: e,
           nextRetryAt: nextRetryAt(),
         );
@@ -544,6 +531,22 @@ class SyncService {
       }
     }
 
+    // Arquivos das fotos (B23): depois da fila, porque a linha da foto precisa
+    // estar no servidor antes do arquivo, e depois da baixada, para um envio
+    // lento ou interrompido não atrasar nem impedir as novidades do servidor
+    // (e para não subir a foto que a baixada acabou de apagar).
+    var uploaded = 0;
+    var uploadFailed = 0;
+    SyncNetworkException? uploadInterruptedBy;
+    final uploader = _uploader;
+    if (uploader != null) {
+      final files = await uploader.run(userId: userId);
+      uploaded = files.uploaded;
+      uploadFailed = files.failed;
+      fileRetryAt = files.nextRetryAt;
+      uploadInterruptedBy = files.interruptedBy;
+    }
+
     return SyncResult(
       sent: sent,
       failed: failed,
@@ -551,6 +554,7 @@ class SyncService {
       conflicts: conflicts,
       uploaded: uploaded,
       uploadFailed: uploadFailed,
+      uploadInterruptedBy: uploadInterruptedBy,
       nextRetryAt: nextRetryAt(),
       pulled: pulled,
       pullError: pullError,
