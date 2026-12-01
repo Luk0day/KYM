@@ -284,20 +284,15 @@ void main() {
 
       final round = service.sync();
       await pumpEventQueue();
-      var cleaned = false;
-      final cleaning = DriftLocalDataCleaner(db, _Disk(), sync: service)
-          .clearAll()
-          .then((_) => cleaned = true);
+      // O envio está preso no servidor; a limpeza não espera a resposta.
+      await DriftLocalDataCleaner(db, _Disk(), sync: service).clearAll();
+      await round;
+      expect(await db.select(db.stores).get(), isEmpty);
+
+      // A resposta atrasada chega e não grava nada.
+      gate.complete();
       await pumpEventQueue();
 
-      expect(cleaned, isFalse);
-      expect(await db.select(db.stores).get(), isNotEmpty);
-
-      gate.complete();
-      await cleaning;
-      await round;
-
-      expect(cleaned, isTrue);
       expect(await db.select(db.stores).get(), isEmpty);
       expect(await db.select(db.maintenanceOrders).get(), isEmpty);
       expect(await db.select(db.outbox).get(), isEmpty);
@@ -309,7 +304,7 @@ void main() {
       expect(service.progress.lastSuccessAt, isNull);
     });
 
-    test('baixada em andamento termina antes da limpeza e nada sobrevive',
+    test('baixada parada no meio: limpar e liberar não traz nada de volta',
         () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
@@ -330,16 +325,12 @@ void main() {
       final round = service.sync();
       await pumpEventQueue();
       expect(remote.fetches, isNotEmpty);
-      var cleaned = false;
-      final cleaning = DriftLocalDataCleaner(db, _Disk(), sync: service)
-          .clearAll()
-          .then((_) => cleaned = true);
-      await pumpEventQueue();
-      expect(cleaned, isFalse);
-
-      gate.complete();
-      await cleaning;
+      await DriftLocalDataCleaner(db, _Disk(), sync: service).clearAll();
       await round;
+
+      // A página de lojas chega depois da limpeza e é ignorada.
+      gate.complete();
+      await pumpEventQueue();
 
       expect(await db.select(db.stores).get(), isEmpty);
       expect(await db.select(db.syncState).get(), isEmpty);

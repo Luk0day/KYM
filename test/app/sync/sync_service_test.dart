@@ -9,6 +9,7 @@ import 'package:kym/app/sync/incremental_puller.dart';
 import 'package:kym/app/sync/infra/remote_sync_datasource.dart';
 import 'package:kym/app/sync/photo_uploader.dart';
 import 'package:kym/app/sync/retry_policy.dart';
+import 'package:kym/app/sync/sync_cancellation.dart';
 import 'package:kym/app/sync/sync_exception.dart';
 import 'package:kym/app/sync/sync_service.dart';
 
@@ -703,8 +704,8 @@ void main() {
       await pulling.dispose();
     });
 
-    test('pause espera a rodada em andamento terminar', () async {
-      await enqueueOrder('o1');
+    test('pause não espera a resposta presa, e ela não é gravada', () async {
+      final first = await enqueueOrder('o1');
       final gate = Completer<void>();
       remote.onPush = (_) => gate.future;
 
@@ -714,12 +715,41 @@ void main() {
       final pausing = service.pause().then((_) => paused = true);
       await pumpEventQueue();
 
-      expect(paused, isFalse);
-      gate.complete();
-      await pausing;
+      // O servidor ainda não respondeu, mas a pausa já terminou.
       expect(paused, isTrue);
-      expect((await round).sent, 1);
+      await pausing;
+      final result = await round;
+      expect(result.sent, 0);
+      expect(result.interruptedBy, isA<SyncPausedException>());
       expect(service.isRunning, isFalse);
+      expect((await entry(first)).status, OutboxStatus.pending);
+
+      // A resposta que chega depois é ignorada.
+      gate.complete();
+      await pumpEventQueue();
+      expect((await entry(first)).status, OutboxStatus.pending);
+    });
+
+    test('baixada presa também para na hora', () async {
+      final fetchGate = Completer<void>();
+      remote.onFetch = (_, _) => fetchGate.future;
+      final pulling = SyncService(
+        outbox: db.outboxDao,
+        remote: remote,
+        puller: IncrementalPuller(db: db, remote: remote, clock: () => now),
+        clock: () => now,
+      );
+
+      final round = pulling.sync();
+      await pumpEventQueue();
+      expect(remote.fetches, isNotEmpty);
+      await pulling.pause();
+      final result = await round;
+
+      expect(result.interruptedBy, isA<SyncPausedException>());
+      expect(pulling.isRunning, isFalse);
+      fetchGate.complete();
+      await pulling.dispose();
     });
 
     test('rodada pausada no meio não envia os itens seguintes', () async {
@@ -736,7 +766,7 @@ void main() {
       final result = await round;
 
       expect(remote.pushedIds, ['o1']);
-      expect(result.sent, 1);
+      expect(result.sent, 0);
       expect(result.interruptedBy!.message, 'sincronização pausada');
       expect((await entry(second)).status, OutboxStatus.pending);
     });
@@ -892,7 +922,10 @@ class _GatedUploader implements PhotoUploader {
   int runs = 0;
 
   @override
-  Future<UploadResult> run({required String userId}) async {
+  Future<UploadResult> run({
+    required String userId,
+    SyncCancellation? cancellation,
+  }) async {
     runs++;
     await _gate;
     return const UploadResult();

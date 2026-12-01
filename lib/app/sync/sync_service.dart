@@ -10,6 +10,7 @@ import 'photo_uploader.dart';
 import 'infra/outbox_mapper.dart';
 import 'infra/remote_sync_datasource.dart';
 import 'retry_policy.dart';
+import 'sync_cancellation.dart';
 import 'sync_exception.dart';
 
 /// Resumo de uma rodada de sincronização.
@@ -170,6 +171,10 @@ class SyncService {
   final Duration doneRetention;
 
   Future<SyncResult>? _running;
+
+  /// Parada da rodada em andamento: a [pause] a aciona para as chamadas de
+  /// rede pararem de esperar resposta. Uma por rodada, descartada no fim.
+  SyncCancellation? _roundCancellation;
   bool _rerunRequested = false;
   bool _fullPullRequested = false;
   bool _paused = false;
@@ -184,14 +189,17 @@ class SyncService {
   /// O serviço está pausado: [sync] não roda nada (veja [pause]).
   bool get isPaused => _paused;
 
-  /// Pausa o serviço e espera a rodada em andamento chegar ao próximo ponto
-  /// seguro, para nada ser gravado depois (a limpeza dos dados no logout, por
-  /// exemplo). Enquanto pausado, [sync] devolve uma rodada interrompida sem
-  /// tocar no banco nem no servidor. O erro da rodada em andamento fica com
-  /// quem a pediu; aqui só se espera ela acabar.
+  /// Pausa o serviço e espera a rodada em andamento terminar, para nada ser
+  /// gravado depois (a limpeza dos dados no logout, por exemplo). A chamada de
+  /// rede em andamento para de ser esperada na hora (veja
+  /// [SyncCancellation]): um envio de foto lento não segura a saída. Enquanto
+  /// pausado, [sync] devolve uma rodada interrompida sem tocar no banco nem
+  /// no servidor. O erro da rodada em andamento fica com quem a pediu; aqui
+  /// só se espera ela acabar.
   Future<void> pause() async {
     _paused = true;
     _cancelRetry();
+    _roundCancellation?.cancel();
     final running = _running;
     if (running == null) return;
     try {
@@ -296,7 +304,8 @@ class SyncService {
       return running;
     }
     final SyncResult result;
-    final future = _runUntilSettled();
+    final cancellation = _roundCancellation = SyncCancellation();
+    final future = _runUntilSettled(cancellation);
     _running = future;
     _setProgress(
       SyncProgress(
@@ -310,6 +319,7 @@ class SyncService {
       result = finished = await future;
     } finally {
       _running = null;
+      _roundCancellation = null;
       _setProgress(
         SyncProgress(
           last: finished ?? _progress.last,
@@ -380,16 +390,16 @@ class SyncService {
   static const _pausedInterruption =
       SyncNetworkException('sincronização pausada');
 
-  Future<SyncResult> _runUntilSettled() async {
+  Future<SyncResult> _runUntilSettled(SyncCancellation cancellation) async {
     var total = const SyncResult();
     do {
       _rerunRequested = false;
-      total = total + await _runOnce();
+      total = total + await _runOnce(cancellation);
     } while (_rerunRequested && !total.interrupted && !_paused);
     return total;
   }
 
-  Future<SyncResult> _runOnce() async {
+  Future<SyncResult> _runOnce(SyncCancellation cancellation) async {
     final userId = await _remote.currentUserId();
     if (userId == null) {
       return const SyncResult(
@@ -505,7 +515,7 @@ class SyncService {
       // Descartado pelo usuário depois que a fila foi lida.
       if (!await _outbox.markProcessing(entry.id)) continue;
       try {
-        await _remote.push(operation);
+        await cancellation.guard(_remote.push(operation));
       } on SyncNetworkException catch (e) {
         await _outbox.release(entry.id, entry.status);
         return SyncResult(
@@ -565,7 +575,11 @@ class SyncService {
       final full = _fullPullRequested;
       _fullPullRequested = false;
       try {
-        pulled = await puller.pull(full: full, userId: userId);
+        pulled = await puller.pull(
+          full: full,
+          userId: userId,
+          cancellation: cancellation,
+        );
       } on SyncNetworkException catch (e) {
         _fullPullRequested = _fullPullRequested || full;
         return SyncResult(
@@ -594,7 +608,10 @@ class SyncService {
     final uploader = _uploader;
     if (_paused) return pausedResult(pulled: pulled, pullError: pullError);
     if (uploader != null) {
-      final files = await uploader.run(userId: userId);
+      final files = await uploader.run(
+        userId: userId,
+        cancellation: cancellation,
+      );
       uploaded = files.uploaded;
       uploadFailed = files.failed;
       fileRetryAt = files.nextRetryAt;
