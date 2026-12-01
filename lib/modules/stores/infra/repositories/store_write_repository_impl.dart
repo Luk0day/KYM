@@ -6,6 +6,7 @@ import '../../../../app/database/daos/stores_dao.dart';
 import '../../domain/entities/store.dart';
 import '../../domain/entities/store_draft.dart';
 import '../../domain/repositories/store_write_repository.dart';
+import '../datasources/store_code_remote_datasource.dart';
 
 class StoreWriteRepositoryImpl implements StoreWriteRepository {
   StoreWriteRepositoryImpl(
@@ -13,18 +14,42 @@ class StoreWriteRepositoryImpl implements StoreWriteRepository {
     this._outbox, {
     required this._idGenerator,
     this._clock = DateTime.now,
+    this._codeRemote,
   });
 
   final StoresDao _stores;
   final OutboxDao _outbox;
+
+  /// Conferência do código no servidor; nula no modo fake e nos testes.
+  final StoreCodeRemoteDataSource? _codeRemote;
+
+  /// SQLSTATE de valor repetido em coluna `unique`.
+  static const uniqueViolation = '23505';
 
   /// Gera os uuids do id e do `qr_token`.
   final String Function() _idGenerator;
   final DateTime Function() _clock;
 
   @override
-  Future<bool> isCodeTaken(String code, {String? exceptId}) =>
-      _stores.isCodeTaken(code, exceptId: exceptId);
+  Future<bool> isCodeTaken(String code, {String? exceptId}) async {
+    if (await _stores.isCodeTaken(code, exceptId: exceptId)) return true;
+    final remote = _codeRemote;
+    if (remote == null) return false;
+    try {
+      return await remote.isCodeTaken(code, exceptId: exceptId);
+    } catch (_) {
+      // Sem internet ou erro do servidor: a loja é salva e, se o código
+      // existir lá, a recusa aparece no detalhe e no formulário da loja.
+      return false;
+    }
+  }
+
+  @override
+  Stream<bool> watchCodeRejected(String id) => _outbox.watchRejection(
+    entity: local.OutboxEntity.store,
+    entityId: id,
+    code: uniqueViolation,
+  );
 
   @override
   Future<Store> create(StoreDraft draft, {required String actorId}) async {
@@ -90,6 +115,13 @@ class StoreWriteRepositoryImpl implements StoreWriteRepository {
       if (updated == 0) {
         throw StateError('loja $id não existe no banco local');
       }
+      // Um insert recusado (ex.: código repetido) seguraria esta edição para
+      // sempre: ele passa a levar os valores novos e volta à fila.
+      await _outbox.rewriteUnsent(
+        entity: local.OutboxEntity.store,
+        entityId: id,
+        fields: _fields(draft),
+      );
       await _outbox.enqueue(
         operation: local.OutboxOperation.update,
         entity: local.OutboxEntity.store,

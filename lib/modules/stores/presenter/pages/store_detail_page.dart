@@ -20,6 +20,11 @@ const String storeLoadErrorMessage =
     'Não foi possível carregar a loja. Tente novamente.';
 const String checkInLabel = 'Fazer check-in (ler QR da loja)';
 
+/// Aviso ao gestor de que a loja não sobe (B29).
+String storeCodeRejectedBanner(String? code) =>
+    'Esta loja não foi enviada: o código${code == null ? '' : ' $code'} já '
+    'é de outra loja no servidor. Toque em Editar loja e troque o código.';
+
 /// Tela 5 (Figma): voltar, nome e endereço, mapa, equipamentos (B27) e o
 /// botão de check-in fixo no rodapé (B33).
 class StoreDetailPage extends StatefulWidget {
@@ -87,6 +92,15 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
                   child: KymBackLink(label: 'Lojas', onPressed: widget.onBack),
                 ),
                 if (ready) _Header(store: store),
+                if (ready &&
+                    widget.onEdit != null &&
+                    widget.controller.codeRejected)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: KymBanner(
+                      message: storeCodeRejectedBanner(store.code),
+                    ),
+                  ),
                 Expanded(child: _body(store)),
                 if (ready && widget._canManage)
                   _ManagerActions(

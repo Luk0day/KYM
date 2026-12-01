@@ -21,6 +21,7 @@ import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
 import '../modules/stores/infra/datasources/store_assignment_remote_datasource.dart';
+import '../modules/stores/infra/datasources/store_code_remote_datasource.dart';
 import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
 import '../modules/sync/domain/services/connectivity_monitor.dart';
@@ -58,6 +59,7 @@ class AppModule extends Module {
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
     this.storeAssignmentDataSourceFactory,
+    this.storeCodeDataSourceFactory,
     TechnicianDataSource Function()? technicianDataSourceFactory,
     this.showGoogleSignIn = true,
     ConnectivityMonitor Function()? connectivityMonitorFactory,
@@ -87,6 +89,10 @@ class AppModule extends Module {
   /// fake, que usam as contas de teste.
   final StoreAssignmentRemoteDataSource Function()?
       storeAssignmentDataSourceFactory;
+
+  /// Conferência do código de loja no servidor (B29). Nula nos testes e no
+  /// modo fake: o código é conferido só no aparelho.
+  final StoreCodeRemoteDataSource? Function()? storeCodeDataSourceFactory;
 
   /// Lista de técnicos por loja (B44), lida online do Supabase.
   final TechnicianDataSource Function() technicianDataSourceFactory;
@@ -174,6 +180,7 @@ class AppModule extends Module {
         StoresModule(
           syncService: sync,
           assignmentDataSourceFactory: storeAssignmentDataSourceFactory,
+          codeDataSourceFactory: storeCodeDataSourceFactory,
         ),
       )
       ..module(QrCodesModule())

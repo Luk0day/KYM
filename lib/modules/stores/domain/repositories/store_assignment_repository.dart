@@ -6,7 +6,9 @@ abstract class StoreAssignmentRepository {
   /// Lança `StoreAssignmentsException` sem internet ou com erro do servidor.
   Future<StoreAssignments> load(String storeId);
 
-  /// Enfileira a inclusão de [added] e a remoção de [removed].
+  /// Enfileira a inclusão de [added] e a remoção de [removed]. Antes, descarta
+  /// as alterações desta loja que esgotaram as tentativas: elas seguram a fila
+  /// e a lista atual do gestor as substitui.
   Future<void> save(
     String storeId, {
     required Set<String> added,
