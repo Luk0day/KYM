@@ -28,6 +28,7 @@ QR Code, checklist, fotos, assinatura e comprovante em PDF — tudo funcionando 
 - [Tecnologias](#tecnologias)
 - [Arquitetura](#arquitetura)
 - [Sincronização e conflitos](#sincronização-e-conflitos)
+- [Lembretes de manutenção](#lembretes-de-manutenção)
 - [Formato do QR Code](#formato-do-qr-code)
 - [Como executar](#como-executar)
 - [iOS](#ios)
@@ -181,6 +182,23 @@ Quando o mesmo registro é alterado em dois aparelhos antes de sincronizar, vale
 O aviso aparece no selo ("1 alteração descartada") e, ao tocar nele, o resumo lista o que foi descartado (por exemplo, "A ordem de Freezer · Loja Centro foi alterada por outra pessoa") até o usuário tocar em **Entendi**. O aviso é de quem fez a alteração: num aparelho compartilhado, outro usuário que entrar não o vê nem o dispensa.
 
 Mesclar campo a campo e escolher manualmente entre versões ficam fora do escopo: a regra do registro inteiro pode descartar um campo alterado por outra pessoa, o que é aceitável para o tamanho do projeto.
+
+## Lembretes de manutenção
+
+Os lembretes são notificações **locais**, agendadas no próprio aparelho com o `flutter_local_notifications`. Não há servidor envolvido, então eles aparecem mesmo sem internet.
+
+| Perfil | Lembrete |
+| --- | --- |
+| Técnico | Às 8h da véspera e às 8h do dia de cada ordem atribuída a ele, com data e ainda não concluída nem cancelada |
+| Gestor | Um resumo às 8h nos próximos 7 dias em que houver ordens atrasadas |
+| Lojista | Nenhum |
+
+- **Quando reagenda:** ao abrir o app, sempre que as ordens mudam no banco local (depois de cada baixada da sincronização, ou quando uma ordem é concluída offline), ao voltar o app para o primeiro plano e ao mudar a preferência no Perfil. No logout, tudo é cancelado.
+- **Horário:** fuso `America/Recife`, com alarmes inexatos. O Android pode atrasar alguns minutos, mas o app não precisa da permissão de alarme exato. Fabricantes com economia de bateria agressiva podem atrasar mais.
+- **Permissão:** no Android 13+ e no iOS, o app explica os lembretes no primeiro acesso do técnico ou do gestor e só então mostra o pedido do sistema. Se a permissão for negada, o switch do Perfil mostra "Permissão negada"; religar o switch pede de novo.
+- **Toque:** o lembrete de uma ordem abre o detalhe do equipamento (ainda não há tela de detalhe da ordem); o resumo do gestor abre a Agenda.
+- **Reinício do aparelho:** o receiver de boot do plugin, declarado no `AndroidManifest.xml`, reagenda os lembretes.
+- **Teste manual:** em modo debug, o Perfil tem o botão **Testar lembrete em 10 s**.
 
 ## Formato do QR Code
 

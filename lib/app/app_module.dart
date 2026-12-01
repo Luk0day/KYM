@@ -29,6 +29,10 @@ import '../modules/profile/domain/usecases/sync_now.dart';
 import '../modules/profile/external/package_info_version_provider.dart';
 import '../modules/profile/infra/services/key_value_notification_settings.dart';
 import '../modules/qr_codes/qr_codes_module.dart';
+import '../modules/reminders/domain/services/reminder_scheduler.dart';
+import '../modules/reminders/domain/usecases/reminder_usecases.dart';
+import '../modules/reminders/infra/services/disabled_reminder_scheduler.dart';
+import '../modules/reminders/presenter/controllers/reminders_coordinator.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
@@ -88,12 +92,16 @@ class AppModule extends Module {
     this.showGoogleSignIn = true,
     KeyValueStore Function()? preferencesStoreFactory,
     this.appVersionProvider = const PackageInfoVersionProvider(),
+    ReminderNotifications Function()? reminderNotificationsFactory,
     ConnectivityMonitor Function()? connectivityMonitorFactory,
   }) : databaseFactory = databaseFactory ?? AppDatabase.new,
        preferencesStoreFactory =
            preferencesStoreFactory ?? InMemoryKeyValueStore.new,
        technicianDataSourceFactory =
            technicianDataSourceFactory ?? FakeTechnicianDataSource.new,
+       reminderNotificationsFactory =
+           reminderNotificationsFactory ??
+           (() => const DisabledReminderScheduler()),
        // Lambda sem parâmetros: com o tear-off `ConnectivityPlusMonitor.new`,
        // o Modular tentaria injetar o `Connectivity?` opcional e quebraria.
        connectivityMonitorFactory =
@@ -143,6 +151,9 @@ class AppModule extends Module {
 
   /// Versão do app no rodapé do perfil (B16).
   final AppVersionProvider appVersionProvider;
+
+  /// Lembretes locais (B49). Sem ela (testes), nada é agendado.
+  final ReminderNotifications Function() reminderNotificationsFactory;
 
   @override
   void register(ModularContext c) {
@@ -225,6 +236,33 @@ class AppModule extends Module {
       ..addLazySingleton<CountUnsentOperations>(CountUnsentOperations.new)
       ..addLazySingleton<SyncBeforeSignOut>(SyncBeforeSignOut.new)
       ..addLazySingleton<SyncNow>(SyncNow.new)
+      // Lembretes locais (B49): um agendador e um coordenador para o app todo.
+      ..addLazySingleton<ReminderNotifications>(reminderNotificationsFactory)
+      ..addLazySingleton<ReminderScheduler>(
+        (ReminderNotifications notifications) => notifications,
+      )
+      ..addLazySingleton<NotificationPermissions>(
+        (ReminderNotifications notifications) => notifications,
+      )
+      ..addLazySingleton<RefreshReminders>(
+        (
+          OrderRepository orders,
+          GetNotificationsEnabled enabled,
+          ReminderScheduler scheduler,
+        ) => RefreshReminders(orders, enabled, scheduler),
+      )
+      ..addLazySingleton<AskReminderPermission>(AskReminderPermission.new)
+      ..addLazySingleton<ScheduleTestReminder>(
+        (ReminderScheduler scheduler) => ScheduleTestReminder(scheduler),
+      )
+      ..addLazySingleton<RemindersCoordinator>(
+        (RefreshReminders refresh, ReminderScheduler scheduler) =>
+            RemindersCoordinator(
+              inject<SessionController>(),
+              refresh,
+              scheduler,
+            ),
+      )
       // Repositórios local-first: as telas leem sempre do Drift.
       ..addLazySingleton<StoreRepository>(StoreRepositoryImpl.new)
       ..addLazySingleton<EquipmentRepository>(EquipmentRepositoryImpl.new)

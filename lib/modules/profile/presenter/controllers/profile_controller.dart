@@ -11,6 +11,7 @@ import '../../domain/services/app_version_provider.dart';
 import '../../domain/usecases/notification_preference.dart';
 import '../../domain/usecases/prepare_sign_out.dart';
 import '../../domain/usecases/sync_now.dart';
+import '../../../reminders/domain/usecases/reminder_usecases.dart';
 
 /// Resultado de um pedido para sair.
 sealed class SignOutOutcome {
@@ -45,8 +46,11 @@ class ProfileController extends ChangeNotifier {
     this._countUnsent,
     this._syncBeforeSignOut,
     this._syncNow,
-    this._version,
-  );
+    this._version, {
+    this._permission,
+    this._onRemindersChanged,
+    this._testReminder,
+  });
 
   final SessionController _session;
   final GetNotificationsEnabled _getNotifications;
@@ -55,6 +59,17 @@ class ProfileController extends ChangeNotifier {
   final SyncBeforeSignOut _syncBeforeSignOut;
   final SyncNow _syncNow;
   final AppVersionProvider _version;
+
+  /// Permissão de notificações do sistema (B49). Nula nos testes da B16.
+  final AskReminderPermission? _permission;
+
+  /// Reagenda os lembretes depois de mudar a preferência (B49).
+  final Future<void> Function()? _onRemindersChanged;
+
+  /// Lembrete de teste, só em modo debug (validação manual da B49).
+  final ScheduleTestReminder? _testReminder;
+
+  bool _permissionDenied = false;
 
   bool _notificationsEnabled = true;
   bool _notificationsLoaded = false;
@@ -80,6 +95,13 @@ class ProfileController extends ChangeNotifier {
 
   /// A última mudança do switch não foi salva.
   bool get notificationsFailed => _notificationsFailed;
+
+  /// Lembretes ligados, mas o sistema bloqueou as notificações do app.
+  bool get permissionDenied => _notificationsEnabled && _permissionDenied;
+
+  /// Mostra "Testar lembrete" (só em modo debug).
+  bool get canTestReminder =>
+      kDebugMode && _testReminder != null && _notificationsEnabled;
 
   /// Nula até ser lida, ou se não deu para ler.
   String? get appVersion => _appVersion;
@@ -118,15 +140,49 @@ class ProfileController extends ChangeNotifier {
     } catch (error) {
       developer.log('versão do app', name: 'kym.profile', error: error);
     }
+    final denied = await _readPermissionDenied();
     if (_disposed) return;
     _notificationsEnabled = enabled;
     _notificationsLoaded = true;
+    _permissionDenied = denied;
     _appVersion = version;
+    notifyListeners();
+  }
+
+  /// "Negada" só vale se o app já pediu a permissão e ela não está liberada;
+  /// antes do pedido, é só "ainda não pedida".
+  Future<bool> _readPermissionDenied() async {
+    final permission = _permission;
+    if (permission == null || !showsNotifications) return false;
+    if (!await permission.wasAsked()) return false;
+    return !await permission.isGranted();
+  }
+
+  /// Relê a permissão do sistema. A pessoa pode liberar (ou negar) as
+  /// notificações nas configurações e voltar ao app: sem isto, o aviso de
+  /// "permissão negada" só mudaria ao reabrir a aba. Antes do [load], não faz
+  /// nada (ele já lê a permissão).
+  Future<void> refreshPermission() async {
+    if (!_notificationsLoaded) return;
+    final bool denied;
+    try {
+      denied = await _readPermissionDenied();
+    } catch (error) {
+      developer.log(
+        'permissão de notificações',
+        name: 'kym.profile',
+        error: error,
+      );
+      return;
+    }
+    if (_disposed || denied == _permissionDenied) return;
+    _permissionDenied = denied;
     notifyListeners();
   }
 
   /// Muda o switch na hora; se não salvar, volta e avisa. Só a gravação mais
   /// recente pode reverter: a falha de uma antiga não desfaz a escolha nova.
+  /// Ao ligar sem a permissão do sistema, pede de novo.
   Future<void> setNotificationsEnabled(bool enabled) async {
     final previous = _notificationsEnabled;
     final version = ++_notificationsVersion;
@@ -136,11 +192,58 @@ class ProfileController extends ChangeNotifier {
     try {
       await _setNotifications(enabled);
     } catch (error) {
-      developer.log('preferência de lembretes', name: 'kym.profile', error: error);
+      developer.log(
+        'preferência de lembretes',
+        name: 'kym.profile',
+        error: error,
+      );
       if (_disposed || version != _notificationsVersion) return;
       _notificationsEnabled = previous;
       _notificationsFailed = true;
       notifyListeners();
+      // Uma gravação antiga pode ter dado certo e pulado o reagendamento por
+      // não ser a mais recente: reagenda com o valor que ficou.
+      await _reschedule();
+      return;
+    }
+    // Uma chamada mais nova já pede a permissão e reagenda com o valor dela.
+    if (_disposed || version != _notificationsVersion) return;
+    final permission = _permission;
+    if (enabled && permission != null) {
+      // Consulta na hora: a permissão pode ter sido revogada depois do load.
+      final granted = await permission.isGranted();
+      if (_disposed || version != _notificationsVersion) return;
+      if (granted) {
+        _permissionDenied = false;
+      } else {
+        final asked = await permission();
+        if (_disposed || version != _notificationsVersion) return;
+        _permissionDenied = !asked;
+      }
+      notifyListeners();
+    }
+    await _reschedule();
+  }
+
+  Future<void> _reschedule() async {
+    try {
+      await _onRemindersChanged?.call();
+    } catch (error) {
+      developer.log('reagendar lembretes', name: 'kym.profile', error: error);
+    }
+  }
+
+  /// Agenda o lembrete de teste. Devolve `false` se deu erro.
+  Future<bool> scheduleTestReminder() async {
+    final test = _testReminder;
+    final userId = user?.id;
+    if (test == null || userId == null) return false;
+    try {
+      await test(userId);
+      return true;
+    } catch (error) {
+      developer.log('lembrete de teste', name: 'kym.profile', error: error);
+      return false;
     }
   }
 

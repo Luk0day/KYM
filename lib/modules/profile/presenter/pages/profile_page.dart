@@ -15,6 +15,13 @@ import '../widgets/sign_out_dialog.dart';
 const String syncNowErrorMessage = 'Não foi possível sincronizar agora.';
 const String notificationsErrorMessage =
     'Não foi possível salvar a preferência. Tente de novo.';
+const String permissionDeniedMessage =
+    'Permissão negada: libere as notificações do KYM nas configurações do '
+    'aparelho.';
+const String testReminderScheduledMessage =
+    'Lembrete de teste agendado. Pode fechar o app.';
+const String testReminderErrorMessage =
+    'Não foi possível agendar o lembrete de teste.';
 
 /// Perfil (B16): dados do usuário, sincronização, lembretes e sair.
 class ProfilePage extends StatefulWidget {
@@ -41,7 +48,8 @@ class ProfilePage extends StatefulWidget {
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
-class _ProfilePageState extends State<ProfilePage> {
+class _ProfilePageState extends State<ProfilePage>
+    with WidgetsBindingObserver {
   bool _syncFailed = false;
 
   ProfileController get _controller => widget.controller;
@@ -49,7 +57,20 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller.load();
+  }
+
+  /// Na volta das configurações do sistema, a permissão pode ter mudado.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _controller.refreshPermission();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _syncNow() async {
@@ -350,14 +371,37 @@ class _NotificationsSection extends StatelessWidget {
             'Lembretes de manutenção',
             style: AppTextStyles.body,
           ),
-          subtitle: const Text(
-            'Aviso no dia anterior e no dia de cada manutenção, mesmo sem '
-            'internet.',
+          subtitle: Text(
+            controller.permissionDenied
+                ? permissionDeniedMessage
+                : 'Aviso no dia anterior e no dia de cada manutenção, mesmo '
+                      'sem internet.',
             style: AppTextStyles.metadata,
           ),
         ),
         if (controller.notificationsFailed)
           const KymBanner(message: notificationsErrorMessage),
+        if (controller.canTestReminder)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                final ok = await controller.scheduleTestReminder();
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      ok
+                          ? testReminderScheduledMessage
+                          : testReminderErrorMessage,
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.notifications_active_outlined),
+              label: const Text('Testar lembrete em 10 s'),
+            ),
+          ),
       ],
     );
   }
