@@ -364,6 +364,34 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         outbox.status.isIn(_unsent.map((s) => s.name)),
       );
 
+  /// Os mesmos itens de [watchPendingCount], divididos por dono (B16): `own`
+  /// são os de [userId] e os sem dono (o `SyncService` os envia com quem
+  /// estiver logado); `others` são os de outro usuário. Sem [userId], tudo
+  /// é `own`. `refused` são os de `own` que o servidor recusou (falhos):
+  /// tentar de novo pode não resolver, e não é questão de conexão.
+  Future<({int own, int others, int refused})> countUnsentByOwner(
+    String? userId,
+  ) async {
+    final count = outbox.id.count();
+    final isOthers = userId == null
+        ? const Constant<bool>(false)
+        : outbox.userId.isNotNull() & outbox.userId.equals(userId).not();
+    Future<int> countWhere(Expression<bool> filter) => (selectOnly(outbox)
+          ..addColumns([count])
+          ..where(outbox.status.isIn(_unsent.map((s) => s.name)) & filter))
+        .map((row) => row.read(count) ?? 0)
+        .getSingle();
+    // Uma transação só, para as contagens verem o mesmo banco.
+    return transaction(() async {
+      final others = await countWhere(isOthers);
+      final all = await countWhere(const Constant<bool>(true));
+      final refused = await countWhere(
+        isOthers.not() & outbox.status.equalsValue(OutboxStatus.failed),
+      );
+      return (own: all - others, others: others, refused: refused);
+    });
+  }
+
   /// Quantos itens falharam (inclui os que ainda vão ser tentados de novo).
   Stream<int> watchFailedCount() =>
       _watchCount(outbox.status.equalsValue(OutboxStatus.failed));

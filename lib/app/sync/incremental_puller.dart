@@ -4,6 +4,7 @@ import '../database/app_database.dart';
 import 'infra/outbox_mapper.dart';
 import 'infra/pull_tables.dart';
 import 'infra/remote_sync_datasource.dart';
+import 'sync_cancellation.dart';
 
 /// Resumo de uma baixada.
 class PullResult {
@@ -74,13 +75,25 @@ class IncrementalPuller {
   /// todas. [userId] é quem está logado: se a última reconciliação foi de
   /// outro usuário, ela é refeita, para não mostrar a ele o que era do
   /// anterior. Lança `SyncNetworkException` ou `SyncServerException`; o que já
-  /// foi gravado e a marca até ali ficam.
-  Future<PullResult> pull({bool full = false, String? userId}) async {
+  /// foi gravado e a marca até ali ficam. Com [cancellation] acionada, a
+  /// página que está chegando é ignorada e a baixada para com
+  /// `SyncPausedException` (logout, B16).
+  Future<PullResult> pull({
+    bool full = false,
+    String? userId,
+    SyncCancellation? cancellation,
+  }) async {
     final pending = await _pending();
     var total = const PullResult();
     for (final table in tables) {
       total = total +
-          await _pullTable(table, pending, forceFull: full, userId: userId);
+          await _pullTable(
+            table,
+            pending,
+            forceFull: full,
+            userId: userId,
+            cancellation: cancellation,
+          );
     }
     return total;
   }
@@ -90,6 +103,7 @@ class IncrementalPuller {
     _Pending pending, {
     required bool forceFull,
     required String? userId,
+    required SyncCancellation? cancellation,
   }) async {
     final now = _clock();
     final state = await _db.pullDao.stateFor(table.remote);
@@ -110,11 +124,12 @@ class IncrementalPuller {
     var skipped = 0;
 
     while (true) {
-      final rows = await _remote.fetchChanges(
+      final fetch = _remote.fetchChanges(
         table.remote,
         after: after,
         limit: pageSize,
       );
+      final rows = await (cancellation?.guard(fetch) ?? fetch);
       if (rows.isEmpty) break;
 
       final page = await table.write(

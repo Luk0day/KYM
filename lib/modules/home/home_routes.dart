@@ -78,6 +78,11 @@ abstract final class HomeRoutes {
 
   /// Destino da aba que contém [path], inclusive rotas internas dela
   /// (ex.: /home/lojas/123). Devolve null fora das abas.
+  /// A rota é a de uma aba da casca, e não uma tela por cima dela (o
+  /// detalhe `/lojas/<id>` é da aba Lojas em [destinationOf], mas não é aba).
+  static bool isTab(String path) =>
+      AppDestination.values.any((destination) => of(destination) == path);
+
   static AppDestination? destinationOf(String path) {
     for (final destination in AppDestination.values) {
       final route = of(destination);

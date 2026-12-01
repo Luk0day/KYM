@@ -7,10 +7,12 @@ import '../../../../app/sync/sync_service.dart';
 import '../../../../shared/domain/combine_latest.dart';
 import '../../domain/entities/sync_activity.dart';
 import '../../domain/entities/sync_conflict_notice.dart';
+import '../../domain/entities/unsent_operations.dart';
 import '../../domain/services/sync_gateway.dart';
 
-/// Liga o indicador à outbox (B19), aos arquivos das fotos (B23), ao
-/// `SyncService` (B19/B20) e aos avisos de conflito (B22).
+/// Liga o indicador à outbox (B19), aos arquivos das fotos (B23) e das
+/// assinaturas (B39), ao `SyncService` (B19/B20) e aos avisos de conflito
+/// (B22).
 class SyncGatewayImpl implements SyncGateway {
   SyncGatewayImpl(
     this._outbox,
@@ -42,6 +44,20 @@ class SyncGatewayImpl implements SyncGateway {
       );
 
   @override
+  Future<UnsentOperations> countUnsent() async {
+    final userId = await _service.currentUserId();
+    final queue = await _outbox.countUnsentByOwner(userId);
+    final files = await _photos.countPendingUploadsByOwner(userId);
+    // O PNG da assinatura (B39) ainda no aparelho também se perde ao sair.
+    final signatures = await _signatures?.countPendingUploadsByOwner(userId);
+    return UnsentOperations(
+      own: queue.own + files.own + (signatures?.own ?? 0),
+      others: queue.others + files.others + (signatures?.others ?? 0),
+      refused: queue.refused + files.refused + (signatures?.refused ?? 0),
+    );
+  }
+
+  @override
   Stream<int> watchFailedCount() => combineLatest3(
         _outbox.watchFailedCount(),
         _photos.watchFailedUploadCount(),
@@ -54,7 +70,7 @@ class SyncGatewayImpl implements SyncGateway {
       _service.watchProgress().map(toActivity);
 
   @override
-  Future<void> syncNow() => _service.sync();
+  Future<void> syncNow({bool full = false}) => _service.sync(fullPull: full);
 
   @override
   Future<void> retryFailed() async {

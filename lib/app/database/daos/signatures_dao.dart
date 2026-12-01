@@ -145,6 +145,45 @@ class SignaturesDao extends DatabaseAccessor<AppDatabase>
         _rowOnServer(s),
   );
 
+  /// Os mesmos PNGs de [watchPendingUploadCount], divididos por dono, para a
+  /// saída da conta (B16), como as fotos: `own` são os de [userId] e os sem
+  /// dono; `others`, os de outro usuário, que só ele pode enviar. `refused`
+  /// são os de `own` que o Storage recusou ou que não têm dono (o envio só
+  /// sobe o de quem assinou). Sem [userId], tudo é `own`.
+  Future<({int own, int others, int refused})> countPendingUploadsByOwner(
+    String? userId,
+  ) async {
+    final count = signatures.id.count();
+    final isOthers = userId == null
+        ? const Constant<bool>(false)
+        : signatures.createdBy.isNotNull() &
+              signatures.createdBy.equals(userId).not();
+    Future<int> countWhere(Expression<bool> filter) =>
+        (selectOnly(signatures)
+              ..addColumns([count])
+              ..where(
+                signatures.localPath.isNotNull() &
+                    signatures.uploadStatus.isIn(
+                      _notUploaded.map((e) => e.name),
+                    ) &
+                    _rowOnServer(signatures) &
+                    filter,
+              ))
+            .map((row) => row.read(count) ?? 0)
+            .getSingle();
+    // Uma transação só, para as contagens verem o mesmo banco.
+    return transaction(() async {
+      final others = await countWhere(isOthers);
+      final all = await countWhere(const Constant<bool>(true));
+      final refused = await countWhere(
+        isOthers.not() &
+            (signatures.uploadStatus.equalsValue(PhotoUploadStatus.failed) |
+                signatures.createdBy.isNull()),
+      );
+      return (own: all - others, others: others, refused: refused);
+    });
+  }
+
   Stream<int> watchFailedUploadCount() => _watchCount(
     (s) =>
         s.localPath.isNotNull() &
