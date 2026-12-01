@@ -70,8 +70,10 @@ class Reminder {
     required this.userId,
   });
 
-  /// Estável para a mesma ordem e o mesmo momento (ver [ReminderIds]):
-  /// reagendar substitui, e cancelar acerta o lembrete certo.
+  /// Vem do id da ordem e do momento (ver [ReminderIds]): reagendar substitui,
+  /// e cancelar acerta o lembrete certo. Não é fixo: se outra ordem colide no
+  /// mesmo par, a `BuildReminders` pode mover um deles, e o id muda quando
+  /// essa outra ordem entra ou sai do conjunto.
   final int id;
   final String title;
   final String body;
@@ -105,7 +107,8 @@ class Reminder {
 ///
 /// - Ordens: de 0 a 2^30, dois por ordem (véspera e dia), a partir de um hash
 ///   FNV-1a do id da ordem. O `String.hashCode` do Dart não serve, porque
-///   muda entre execuções.
+///   muda entre execuções. É o par inicial: em caso de colisão entre ordens,
+///   a `BuildReminders` pode mover o par de uma delas.
 /// - Resumo do gestor: 2^30 + dias desde 2020, um por data.
 /// - Lembrete de teste (modo debug): fixo, fora das duas faixas.
 abstract final class ReminderIds {

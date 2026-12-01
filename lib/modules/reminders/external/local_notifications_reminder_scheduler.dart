@@ -40,6 +40,9 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
   late tz.Location _location;
   bool _launchTaken = false;
 
+  /// Leitura do alvo de abertura em andamento.
+  Future<OpenedReminder?>? _launchRead;
+
   static const _details = NotificationDetails(
     android: AndroidNotificationDetails(
       channelId,
@@ -174,13 +177,29 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
   @override
   Future<OpenedReminder?> takeLaunchTarget() async {
     if (_launchTaken) return null;
-    await _init();
-    final details = await _plugin.getNotificationAppLaunchDetails();
-    // Só marca depois de ler: se a leitura falhar, a próxima chamada tenta
-    // de novo, e o toque que abriu o app não se perde.
-    _launchTaken = true;
-    if (details == null || !details.didNotificationLaunchApp) return null;
-    return ReminderPayload.decode(details.notificationResponse?.payload);
+    if (_launchRead case final running?) {
+      // Chamada durante a leitura: só quem começou recebe o alvo (assim o
+      // detalhe não abre duas vezes). Se a leitura falhar, tenta de novo.
+      try {
+        await running;
+      } catch (_) {}
+      return takeLaunchTarget();
+    }
+    return _launchRead = _readLaunchTarget();
+  }
+
+  Future<OpenedReminder?> _readLaunchTarget() async {
+    try {
+      await _init();
+      final details = await _plugin.getNotificationAppLaunchDetails();
+      // Só marca depois de ler: se a leitura falhar, a próxima chamada tenta
+      // de novo, e o toque que abriu o app não se perde.
+      _launchTaken = true;
+      if (details == null || !details.didNotificationLaunchApp) return null;
+      return ReminderPayload.decode(details.notificationResponse?.payload);
+    } finally {
+      _launchRead = null;
+    }
   }
 
   @override
@@ -277,7 +296,8 @@ abstract final class ReminderPayload {
   static String _userId(String encoded) {
     try {
       return Uri.decodeComponent(encoded);
-    } on FormatException {
+    } catch (_) {
+      // `%` solto lança `ArgumentError`, não `FormatException`.
       return '';
     }
   }
