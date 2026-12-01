@@ -9,7 +9,10 @@ import 'package:kym/modules/auth/infra/datasources/fake_auth_datasource.dart';
 import 'package:kym/modules/auth/presenter/utils/auth_failure_message.dart';
 import 'package:kym/modules/auth/domain/errors/auth_failure.dart';
 
-Future<void> _pumpApp(WidgetTester tester) async {
+Future<void> _pumpApp(
+  WidgetTester tester, {
+  bool showGoogleSignIn = true,
+}) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -23,6 +26,7 @@ Future<void> _pumpApp(WidgetTester tester) async {
         authDataSourceFactory: () =>
             FakeAuthDataSource(latency: Duration.zero),
         databaseFactory: () => db,
+        showGoogleSignIn: showGoogleSignIn,
       ),
       child: const KymApp(),
     ),
@@ -53,6 +57,16 @@ void main() {
     await _pumpApp(tester);
 
     expect(find.byType(TextFormField), findsNWidgets(2));
+  });
+
+  testWidgets('sem login com Google (iOS), o botão e o divisor somem', (
+    tester,
+  ) async {
+    await _pumpApp(tester, showGoogleSignIn: false);
+
+    expect(find.text('Continuar com Google'), findsNothing);
+    expect(find.byType(TextFormField), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('login mostra os elementos do design', (tester) async {

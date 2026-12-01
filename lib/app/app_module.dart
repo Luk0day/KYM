@@ -12,12 +12,21 @@ import '../modules/equipment/infra/repositories/equipment_repository_impl.dart';
 import '../modules/home/home_module.dart';
 import '../modules/home/home_routes.dart';
 import '../modules/orders/domain/repositories/order_repository.dart';
+import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
 import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
+import '../modules/sync/domain/services/connectivity_monitor.dart';
+import '../modules/sync/domain/services/sync_gateway.dart';
+import '../modules/sync/domain/usecases/retry_sync.dart';
+import '../modules/sync/domain/usecases/sync_on_reconnect.dart';
+import '../modules/sync/domain/usecases/watch_sync_status.dart';
+import '../modules/sync/external/connectivity_plus_monitor.dart';
+import '../modules/sync/infra/services/sync_gateway_impl.dart';
+import '../modules/sync/presenter/controllers/sync_status_controller.dart';
 import 'database/app_database.dart';
 import 'database/daos/equipments_dao.dart';
 import 'database/daos/maintenance_orders_dao.dart';
@@ -38,7 +47,13 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
-  }) : databaseFactory = databaseFactory ?? AppDatabase.new;
+    this.showGoogleSignIn = true,
+    ConnectivityMonitor Function()? connectivityMonitorFactory,
+  }) : databaseFactory = databaseFactory ?? AppDatabase.new,
+       // Lambda sem parâmetros: com o tear-off `ConnectivityPlusMonitor.new`,
+       // o Modular tentaria injetar o `Connectivity?` opcional e quebraria.
+       connectivityMonitorFactory =
+           connectivityMonitorFactory ?? (() => ConnectivityPlusMonitor());
 
   final AuthDataSource Function() authDataSourceFactory;
   final AppDatabase Function() databaseFactory;
@@ -54,10 +69,42 @@ class AppModule extends Module {
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
 
+  /// Some no iOS enquanto o Google Sign-In nativo não estiver configurado.
+  final bool showGoogleSignIn;
+
+  /// Monitor de rede do indicador de sync (B21); os testes usam um falso.
+  final ConnectivityMonitor Function() connectivityMonitorFactory;
+
   @override
   void register(ModularContext c) {
     final sync = syncService;
-    if (sync != null) c.addInstance<SyncService>(sync);
+    if (sync != null) {
+      c
+        ..addInstance<SyncService>(sync)
+        // Indicador de sync (B21): estado global, um só no app.
+        ..addLazySingleton<ConnectivityMonitor>(connectivityMonitorFactory)
+        ..addLazySingleton<SyncGateway>(
+          (OutboxDao outbox) => SyncGatewayImpl(outbox, sync),
+        )
+        ..addLazySingleton<WatchSyncStatus>(
+          (ConnectivityMonitor monitor, SyncGateway gateway) =>
+              WatchSyncStatus(monitor, gateway),
+        )
+        ..addLazySingleton<SyncOnReconnect>(
+          (ConnectivityMonitor monitor, SyncGateway gateway) =>
+              SyncOnReconnect(monitor, gateway),
+        )
+        ..addLazySingleton<RetrySync>(RetrySync.new)
+        ..addLazySingleton<SyncStatusController>(
+          (WatchSyncStatus watch, SyncOnReconnect reconnect, RetrySync retry) =>
+              SyncStatusController(watch, reconnect, retry),
+        );
+    } else {
+      // Modo fake: sem sincronização, o indicador fica neutro.
+      c.addLazySingleton<SyncStatusController>(
+        SyncStatusController.unavailable,
+      );
+    }
 
     c
       // Banco local: um só para o app todo. Lazy, então só abre quando alguém
@@ -82,13 +129,15 @@ class AppModule extends Module {
           dataSourceFactory: authDataSourceFactory,
           authenticatedRoute: HomeRoutes.root,
           recoveryStoreFactory: recoveryStoreFactory,
+          showGoogleSignIn: showGoogleSignIn,
         ),
       )
       ..module(AgendaModule(clock: agendaClock))
       ..module(DashboardModule())
       ..module(HomeModule())
       ..module(EquipmentModule())
-      ..module(StoresModule())
+      ..module(StoresModule(syncService: sync))
+      ..module(QrCodesModule())
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
 }

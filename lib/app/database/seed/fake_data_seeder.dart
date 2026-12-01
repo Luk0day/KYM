@@ -86,6 +86,7 @@ class FakeDataSeeder {
     category: Value(category),
     brand: Value(brand),
     model: Value(model),
+    serialNumber: Value('SN-2026-${n.toString().padLeft(4, '0')}'),
     status: Value(status),
     qrToken: '00000000-0000-4000-8000-0000000001e${n.toRadixString(16)}',
   );
