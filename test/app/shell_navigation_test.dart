@@ -12,6 +12,8 @@ import 'package:kym/modules/home/presenter/pages/shell_page.dart';
 import 'package:kym/modules/scanner/presenter/pages/scanner_page.dart';
 import 'package:kym/modules/scanner/scanner_routes.dart';
 import 'package:kym/modules/stores/presenter/pages/store_detail_page.dart';
+import 'package:kym/modules/stores/presenter/pages/store_form_page.dart';
+import 'package:kym/shared/presenter/widgets/kym_form_scaffold.dart';
 import 'package:kym/modules/sync/presenter/widgets/sync_status_badge.dart';
 import 'package:kym/modules/sync/presenter/widgets/sync_summary_sheet.dart';
 import 'package:kym/shared/presenter/widgets/kym_bottom_nav_bar.dart';
@@ -469,6 +471,68 @@ void reminderTests() {
       await tester.pumpAndSettle();
 
       expect(find.byType(StoreDetailPage), findsNothing);
+      expect(_selectedTab(tester), 'Agenda');
+    });
+
+    shellTest('o resumo não descarta um formulário preenchido sem perguntar', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications();
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+      await tester.tap(find.text('Lojas'));
+      await tester.pumpAndSettle();
+      tester
+          .element(find.byType(ShellPage))
+          .pushNamed(HomeRoutes.novaLoja)
+          .ignore();
+      await tester.pumpAndSettle();
+      expect(find.byType(StoreFormPage), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField).first, 'Loja nova');
+      await tester.pumpAndSettle();
+
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pumpAndSettle();
+
+      // O formulário pergunta antes de descartar, e a aba não muda por baixo.
+      expect(find.text(KymFormScaffold.discardTitle), findsOneWidget);
+      expect(find.byType(StoreFormPage), findsOneWidget);
+      final shell = tester.element(
+        find.byType(ShellPage, skipOffstage: false),
+      );
+      expect(shell.routeState().uri.path, HomeRoutes.lojas);
+
+      await tester.tap(find.text('Continuar editando'));
+      await tester.pumpAndSettle();
+      expect(find.text('Loja nova'), findsOneWidget);
+    });
+
+    shellTest('o resumo fecha um formulário sem alterações e um diálogo', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications();
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+      await tester.tap(find.text('Lojas'));
+      await tester.pumpAndSettle();
+      tester
+          .element(find.byType(ShellPage))
+          .pushNamed(HomeRoutes.novaLoja)
+          .ignore();
+      await tester.pumpAndSettle();
+      showDialog<void>(
+        context: tester.element(find.byType(StoreFormPage)),
+        builder: (_) => const AlertDialog(content: Text('aberto')),
+      ).ignore();
+      await tester.pumpAndSettle();
+
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pumpAndSettle();
+
+      expect(find.text('aberto'), findsNothing);
+      expect(find.byType(StoreFormPage), findsNothing);
       expect(_selectedTab(tester), 'Agenda');
     });
   });

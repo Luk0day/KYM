@@ -86,17 +86,44 @@ class _ShellPageState extends State<ShellPage> {
     }
   }
 
-  void _openReminder(ReminderTarget target) {
+  Future<void> _openReminder(ReminderTarget target) async {
     if (!mounted) return;
     final route = reminderRoute(target);
     if (HomeRoutes.destinationOf(route) != null) {
-      // Detalhes e leitor ficam por cima da casca: sem fechá-los, a aba
-      // trocaria por baixo e a pessoa não veria nada acontecer.
-      context.popUntil((state) => HomeRoutes.isTab(state.uri.path));
+      // Detalhes, leitor, diálogos e formulários ficam por cima da casca: sem
+      // fechá-los, a aba trocaria por baixo e a pessoa não veria nada.
+      if (!await _closeOverlays() || !mounted) return;
       _outletKey.currentState?.navigate(route);
     } else {
       context.pushNamed(route);
     }
+  }
+
+  /// Fecha o que está por cima da casca, um por um, como o voltar do sistema.
+  /// Um formulário com alterações não salvas (`KymFormScaffold`) não é
+  /// fechado à força: ele pergunta se a pessoa quer descartar, e o lembrete
+  /// não navega (o `popUntil` do Modular passaria por cima do `PopScope` e
+  /// perderia o que foi preenchido). Devolve `true` se a casca ficou no topo.
+  Future<bool> _closeOverlays() async {
+    final shell = ModalRoute.of(context);
+    final navigator = Navigator.of(context);
+    while (mounted && shell != null && !shell.isCurrent) {
+      Route<dynamic>? top;
+      // Com o predicado sempre verdadeiro, o `popUntil` não fecha nada: só
+      // entrega a rota do topo.
+      navigator.popUntil((route) {
+        top = route;
+        return true;
+      });
+      if (top?.popDisposition == RoutePopDisposition.doNotPop) {
+        await navigator.maybePop();
+        return false;
+      }
+      navigator.pop();
+      // Deixa a remoção da página (e a animação) começar antes da próxima.
+      await Future<void>.delayed(Duration.zero);
+    }
+    return mounted;
   }
 
   @override
