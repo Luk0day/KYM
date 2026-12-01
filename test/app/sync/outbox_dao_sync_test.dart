@@ -61,6 +61,59 @@ void main() {
     expect(inFlight.lastAttemptAt, isNull);
   });
 
+  group('discardUnsent', () {
+    Future<bool> discard(String id) =>
+        db.outboxDao.discardUnsent(OutboxEntity.photo, id);
+
+    test('tira pendentes e falhos só do registro', () async {
+      final pending = await enqueue('a');
+      final failed = await enqueue('a');
+      final other = await enqueue('b');
+      await failTimes(failed, 5);
+
+      expect(await discard('a'), isTrue);
+
+      expect(await db.outboxDao.findById(pending), isNull);
+      expect(await db.outboxDao.findById(failed), isNull);
+      expect(await db.outboxDao.findById(other), isNotNull);
+    });
+
+    test('mantém os concluídos e o mesmo id em outra entidade', () async {
+      final done = await enqueue('a');
+      await db.outboxDao.markDone(done);
+      final order = await db.outboxDao.enqueue(
+        operation: OutboxOperation.update,
+        entity: OutboxEntity.maintenanceOrder,
+        entityId: 'a',
+        userId: 'u1',
+        payload: {'id': 'a'},
+      );
+
+      expect(await discard('a'), isTrue);
+
+      expect(await db.outboxDao.findById(done), isNotNull);
+      expect(await db.outboxDao.findById(order), isNotNull);
+    });
+
+    test('não tira nada se algum está sendo enviado', () async {
+      final processing = await enqueue('a');
+      final pending = await enqueue('a');
+      await db.outboxDao.markProcessing(processing);
+
+      expect(await discard('a'), isFalse);
+
+      expect(await db.outboxDao.findById(processing), isNotNull);
+      expect(await db.outboxDao.findById(pending), isNotNull);
+    });
+
+    test('item descartado não entra mais em envio', () async {
+      final id = await enqueue('a');
+      await discard('a');
+
+      expect(await db.outboxDao.markProcessing(id), isFalse);
+    });
+  });
+
   test('release devolve o estado anterior sem somar tentativa', () async {
     final id = await enqueue('a');
     final at = DateTime(2026, 11, 18, 9, 30);

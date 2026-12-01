@@ -8,6 +8,8 @@ import '../../../../shared/presenter/widgets/kym_banner.dart';
 import '../../../../shared/presenter/widgets/kym_button.dart';
 import '../../../../shared/presenter/widgets/kym_text_field.dart';
 import '../../../equipment/presenter/utils/equipment_messages.dart';
+import '../../../photos/presenter/controllers/order_photos_controller.dart';
+import '../../../photos/presenter/widgets/order_photos_section.dart';
 import '../../domain/entities/maintenance_record.dart';
 import '../../domain/rules/maintenance_record_rules.dart';
 import '../controllers/maintenance_record_controller.dart';
@@ -56,6 +58,7 @@ class MaintenanceRecordPage extends StatefulWidget {
     required this.onBack,
     this.backLabel = 'Voltar',
     this.onConclude,
+    this.photosController,
     this.clock = DateTime.now,
   });
 
@@ -68,6 +71,9 @@ class MaintenanceRecordPage extends StatefulWidget {
 
   /// Segue para a assinatura (B39). Nulo deixa o botão desabilitado.
   final VoidCallback? onConclude;
+
+  /// Câmera e grade de fotos (B38). Sem ele, a seção só mostra quantas há.
+  final OrderPhotosController? photosController;
 
   /// Relógio para "Hoje" e "Amanhã" no cabeçalho, injetável nos testes.
   final DateTime Function() clock;
@@ -84,6 +90,7 @@ class _MaintenanceRecordPageState extends State<MaintenanceRecordPage> {
   void initState() {
     super.initState();
     _controller.load(widget.orderId);
+    widget.photosController?.load(widget.orderId);
   }
 
   /// Sair grava o rascunho e o leva à fila antes de voltar.
@@ -216,6 +223,7 @@ class _MaintenanceRecordPageState extends State<MaintenanceRecordPage> {
                 _PhotosSection(
                   count: record.photoCount,
                   enabled: readOnly == null,
+                  controller: widget.photosController,
                 ),
               ],
             ),
@@ -448,13 +456,29 @@ class _ChecklistSection extends StatelessWidget {
 }
 
 class _PhotosSection extends StatelessWidget {
-  const _PhotosSection({required this.count, required this.enabled});
+  const _PhotosSection({
+    required this.count,
+    required this.enabled,
+    required this.controller,
+  });
 
   final int count;
   final bool enabled;
+  final OrderPhotosController? controller;
 
   @override
   Widget build(BuildContext context) {
+    final photos = controller;
+    if (photos != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _SectionTitle(title: 'Fotos'),
+          const SizedBox(height: 8),
+          OrderPhotosSection(controller: photos, enabled: enabled),
+        ],
+      );
+    }
     final label = switch (count) {
       0 => 'Nenhuma foto ainda.',
       1 => '1 foto guardada no aparelho.',
@@ -466,21 +490,6 @@ class _PhotosSection extends StatelessWidget {
         _SectionTitle(title: 'Fotos'),
         const SizedBox(height: 8),
         Text(label, style: AppTextStyles.body),
-        if (enabled) ...[
-          const SizedBox(height: 12),
-          // TODO(B38): abrir a câmera e mostrar a grade de fotos.
-          const KymButton(
-            label: 'Adicionar foto',
-            variant: KymButtonVariant.secondary,
-            leading: Icon(Icons.add_a_photo_outlined, size: 20),
-            onPressed: null,
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'A câmera chega em uma próxima versão.',
-            style: AppTextStyles.metadata,
-          ),
-        ],
       ],
     );
   }

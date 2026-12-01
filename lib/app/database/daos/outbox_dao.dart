@@ -91,8 +91,30 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// Não grava [Outbox.lastAttemptAt]: só conta como tentativa o envio que
   /// termina (concluído ou falho). Se a rede cair, o item volta com [release]
   /// sem mexer na espera entre tentativas.
-  Future<void> markProcessing(int id) =>
-      _setStatus(id, OutboxStatus.processing);
+  ///
+  /// Devolve `false` se o item não está mais na fila (foi descartado com
+  /// [discardUnsent] depois de lido): nesse caso não pode ser enviado.
+  Future<bool> markProcessing(int id) async =>
+      await _setStatus(id, OutboxStatus.processing) > 0;
+
+  /// Tira da fila o que ainda não chegou ao servidor sobre um registro, para
+  /// desfazer algo que só existe no aparelho. Devolve `false`, sem tirar nada,
+  /// se algum item dele está sendo enviado agora.
+  Future<bool> discardUnsent(OutboxEntity entity, String entityId) =>
+      transaction(() async {
+        final items = await (select(outbox)
+              ..where(
+                (o) =>
+                    o.entity.equalsValue(entity) &
+                    o.entityId.equals(entityId) &
+                    o.status.isIn(_unsent.map((s) => s.name)),
+              ))
+            .get();
+        if (items.any((o) => o.status == OutboxStatus.processing)) return false;
+        await (delete(outbox)..where((o) => o.id.isIn(items.map((i) => i.id))))
+            .go();
+        return true;
+      });
 
   /// Marca como concluído e grava a hora do envio, usada pela limpeza.
   Future<void> markDone(int id, {DateTime? at}) =>
@@ -354,7 +376,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         (o) => OrderingTerm.asc(o.id),
       ];
 
-  Future<void> _setStatus(int id, OutboxStatus status) =>
+  Future<int> _setStatus(int id, OutboxStatus status) =>
       (update(outbox)..where((o) => o.id.equals(id)))
           .write(OutboxCompanion(status: Value(status)));
 }

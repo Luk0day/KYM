@@ -47,6 +47,9 @@ import '../stores/presenter/pages/store_assignments_page.dart';
 import '../stores/presenter/pages/store_detail_page.dart';
 import '../stores/presenter/pages/store_form_page.dart';
 import '../stores/presenter/pages/stores_page.dart';
+import '../photos/domain/usecases/order_photo_usecases.dart';
+import '../photos/presenter/controllers/order_photos_controller.dart';
+import '../scanner/domain/usecases/open_app_settings.dart';
 import '../sync/presenter/controllers/sync_status_controller.dart';
 import '../sync/presenter/widgets/sync_status_badge.dart';
 import '../technicians/domain/usecases/list_store_technicians.dart';
@@ -319,8 +322,25 @@ class HomeModule extends Module {
               session,
             ),
           );
+          scoped.addChangeNotifier<OrderPhotosController>(
+            (
+              WatchOrderPhotos watch,
+              AddOrderPhoto add,
+              RemoveOrderPhoto remove,
+              RecoverLostOrderPhoto recover,
+              OpenAppSettings openSettings,
+            ) => OrderPhotosController(
+              watch,
+              add,
+              remove,
+              recover,
+              openSettings,
+              userId: inject<SessionController>().user?.id,
+            ),
+          );
         },
         child: (context, state) => MaintenanceRecordPage(
+          photosController: context.read<OrderPhotosController>(),
           orderId: state.params['id']!,
           controller: context.read<MaintenanceRecordController>(),
           backLabel: switch (state.arguments) {

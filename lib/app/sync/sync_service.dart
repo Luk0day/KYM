@@ -452,7 +452,8 @@ class SyncService {
       }
 
       final startedAt = _clock();
-      await _outbox.markProcessing(entry.id);
+      // Descartado pelo usuário depois que a fila foi lida.
+      if (!await _outbox.markProcessing(entry.id)) continue;
       try {
         await _remote.push(operation);
       } on SyncNetworkException catch (e) {
