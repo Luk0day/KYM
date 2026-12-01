@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:kym/modules/sync/domain/entities/sync_activity.dart';
+import 'package:kym/modules/sync/domain/entities/sync_conflict_notice.dart';
 import 'package:kym/modules/sync/domain/services/connectivity_monitor.dart';
 import 'package:kym/modules/sync/domain/services/sync_gateway.dart';
 
@@ -57,6 +58,16 @@ class FakeSyncGateway implements SyncGateway {
   final _pendingChanges = StreamController<int>.broadcast(sync: true);
   final _failedChanges = StreamController<int>.broadcast(sync: true);
   final _activityChanges = StreamController<SyncActivity>.broadcast(sync: true);
+  List<SyncConflictNotice> _conflicts = const [];
+  final _conflictChanges =
+      StreamController<List<SyncConflictNotice>>.broadcast(sync: true);
+  int dismissCalls = 0;
+
+  /// Lançado por [dismissConflicts], se houver.
+  Object? dismissError;
+
+  set conflicts(List<SyncConflictNotice> value) =>
+      _conflictChanges.add(_conflicts = value);
 
   int syncCalls = 0;
   int retryCalls = 0;
@@ -96,9 +107,22 @@ class FakeSyncGateway implements SyncGateway {
     retryCalls++;
   }
 
+  @override
+  Stream<List<SyncConflictNotice>> watchConflicts() =>
+      _withCurrent(() => _conflicts, _conflictChanges.stream);
+
+  @override
+  Future<void> dismissConflicts() async {
+    dismissCalls++;
+    final error = dismissError;
+    if (error != null) throw error;
+    conflicts = const [];
+  }
+
   Future<void> close() async {
     await _pendingChanges.close();
     await _failedChanges.close();
     await _activityChanges.close();
+    await _conflictChanges.close();
   }
 }

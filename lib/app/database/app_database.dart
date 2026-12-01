@@ -8,6 +8,7 @@ import 'daos/outbox_dao.dart';
 import 'daos/photos_dao.dart';
 import 'daos/pull_dao.dart';
 import 'daos/stores_dao.dart';
+import 'daos/sync_conflicts_dao.dart';
 import 'enums.dart';
 import 'tables.dart';
 
@@ -23,6 +24,8 @@ part 'app_database.g.dart';
     Photos,
     Outbox,
     SyncState,
+    SyncConflicts,
+    OrphanFiles,
     ChecklistItems,
   ],
   daos: [
@@ -32,6 +35,7 @@ part 'app_database.g.dart';
     PhotosDao,
     OutboxDao,
     PullDao,
+    SyncConflictsDao,
     ChecklistItemsDao,
   ],
 )
@@ -42,8 +46,28 @@ class AppDatabase extends _$AppDatabase {
   /// Para testes: recebe o executor, por exemplo `NativeDatabase.memory()`.
   AppDatabase.forTesting(super.executor);
 
+  /// Foto apagada com arquivo no aparelho, inclusive pela cascata da ordem:
+  /// o caminho vai para `orphan_files`, com a marca de se ele já tinha subido,
+  /// e o envio das fotos apaga o arquivo. Com um trigger, nenhum caminho de
+  /// remoção escapa, nem os que o Dart não vê (a cascata é do SQLite).
+  static final photosOrphanFile = Trigger(
+    'CREATE TRIGGER IF NOT EXISTS photos_orphan_file AFTER DELETE ON photos '
+        'WHEN OLD.local_path IS NOT NULL '
+        'BEGIN '
+        'INSERT OR IGNORE INTO orphan_files (path, uploaded) '
+        "VALUES (OLD.local_path, OLD.upload_status = 'uploaded'); "
+        'END',
+    'photos_orphan_file',
+  );
+
   @override
-  int get schemaVersion => 4;
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+        ...super.allSchemaEntities,
+        photosOrphanFile,
+      ];
+
+  @override
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -64,6 +88,21 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(syncState);
           }
           if (from < 4) {
+            // B22: avisos de alterações descartadas por conflito.
+            await m.createTable(syncConflicts);
+          }
+          if (from < 5) {
+            // B23: novas tentativas do envio do arquivo da foto.
+            await m.addColumn(photos, photos.uploadAttempts);
+            await m.addColumn(photos, photos.uploadError);
+            await m.addColumn(photos, photos.lastUploadAt);
+          }
+          if (from < 6) {
+            // B23: arquivos de fotos apagadas, para liberar o espaço.
+            await m.createTable(orphanFiles);
+            await m.create(photosOrphanFile);
+          }
+          if (from < 7) {
             // B36: checklist da ordem e rascunho das observações.
             await m.createTable(checklistItems);
             await m.createIndex(checklistOrderIdx);

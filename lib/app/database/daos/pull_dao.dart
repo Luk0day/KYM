@@ -64,6 +64,13 @@ class PullDao extends DatabaseAccessor<AppDatabase> with _$PullDaoMixin {
         ),
       );
 
+  /// Faz a próxima baixada de [remoteTable] ser completa, mantendo a marca.
+  /// Usado depois de um conflito (B22): a versão do servidor do registro pode
+  /// ser mais antiga que a marca, e o incremental não a traria.
+  Future<void> requestFullPull(String remoteTable) =>
+      (update(syncState)..where((s) => s.remoteTable.equals(remoteTable)))
+          .write(const SyncStateCompanion(lastFullPullAt: Value(null)));
+
   /// Apaga as marcas: o próximo pull traz tudo de novo. Para o logout (B16).
   Future<int> clearState() => delete(syncState).go();
 

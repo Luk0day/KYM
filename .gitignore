@@ -52,3 +52,6 @@ app.*.map.json
 
 # Código gerado (Drift). Gere com: dart run build_runner build
 *.g.dart
+
+# CLI do Supabase (estado local do link)
+supabase/.temp/

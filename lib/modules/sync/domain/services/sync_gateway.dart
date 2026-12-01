@@ -1,4 +1,5 @@
 import '../entities/sync_activity.dart';
+import '../entities/sync_conflict_notice.dart';
 
 /// A sincronização do app vista pelo indicador: fila local e serviço.
 abstract interface class SyncGateway {
@@ -18,4 +19,11 @@ abstract interface class SyncGateway {
 
   /// Devolve à fila, com as tentativas zeradas, as operações recusadas.
   Future<void> retryFailed();
+
+  /// Alterações locais descartadas por conflito que o usuário ainda não viu
+  /// (B22), da mais nova à mais antiga.
+  Stream<List<SyncConflictNotice>> watchConflicts();
+
+  /// Marca todos os avisos de conflito como vistos.
+  Future<void> dismissConflicts();
 }

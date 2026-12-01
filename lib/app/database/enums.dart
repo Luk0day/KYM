@@ -42,7 +42,21 @@ enum PhotoKind {
 }
 
 /// Estado local do envio da foto (não existe no Supabase).
-enum PhotoUploadStatus { pending, uploading, uploaded, failed }
+///
+/// Dois estados são finais: não voltam à fila nem pelo "Tentar de novo" e
+/// saem das contagens do indicador, porque repetir não muda nada. O motivo
+/// fica em `uploadError`.
+/// - [missing]: o arquivo local não existe mais.
+/// - [rejected]: o Storage recusa o arquivo de vez (acima do limite do
+///   bucket, tipo não aceito).
+enum PhotoUploadStatus {
+  pending,
+  uploading,
+  uploaded,
+  failed,
+  missing,
+  rejected,
+}
 
 /// Operação registrada na outbox.
 enum OutboxOperation { insert, update, delete }

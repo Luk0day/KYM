@@ -569,30 +569,30 @@ void main() {
     });
   });
 
-  test('migração da v3 para a v4 cria o checklist sem perder dados', () async {
+  test('migração da v6 para a v7 cria o checklist sem perder dados', () async {
     final dir = await Directory.systemTemp.createTemp('kym_migration');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/kym.sqlite');
 
-    // Monta um banco no formato da v3: sem checklist_items e sem a coluna
+    // Monta um banco no formato da v6: sem checklist_items e sem a coluna
     // de rascunho das observações.
-    final v3 = local.AppDatabase.forTesting(NativeDatabase(file));
-    await v3.storesDao.upsert(
+    final v6 = local.AppDatabase.forTesting(NativeDatabase(file));
+    await v6.storesDao.upsert(
       local.StoresCompanion.insert(id: 's1', name: 'Loja', qrToken: 'q'),
     );
-    await v3.customStatement('DROP TABLE checklist_items');
-    await v3.customStatement(
+    await v6.customStatement('DROP TABLE checklist_items');
+    await v6.customStatement(
       'ALTER TABLE maintenance_orders DROP COLUMN notes_pending_push',
     );
-    await v3.customStatement('PRAGMA user_version = 3');
-    await v3.close();
+    await v6.customStatement('PRAGMA user_version = 6');
+    await v6.close();
 
-    final v4 = local.AppDatabase.forTesting(NativeDatabase(file));
-    addTearDown(v4.close);
+    final v7 = local.AppDatabase.forTesting(NativeDatabase(file));
+    addTearDown(v7.close);
 
-    expect((await v4.storesDao.findById('s1'))?.name, 'Loja');
-    expect(await v4.checklistItemsDao.countByOrder('o1'), 0);
-    await v4.equipmentsDao.upsert(
+    expect((await v7.storesDao.findById('s1'))?.name, 'Loja');
+    expect(await v7.checklistItemsDao.countByOrder('o1'), 0);
+    await v7.equipmentsDao.upsert(
       local.EquipmentsCompanion.insert(
         id: 'e1',
         storeId: 's1',
@@ -600,7 +600,7 @@ void main() {
         qrToken: 'qe',
       ),
     );
-    await v4.maintenanceOrdersDao.upsert(
+    await v7.maintenanceOrdersDao.upsert(
       local.MaintenanceOrdersCompanion.insert(
         id: 'o1',
         equipmentId: 'e1',
@@ -609,7 +609,7 @@ void main() {
       ),
     );
     expect(
-      (await v4.maintenanceOrdersDao.findById('o1'))?.notesPendingPush,
+      (await v7.maintenanceOrdersDao.findById('o1'))?.notesPendingPush,
       isFalse,
     );
   });

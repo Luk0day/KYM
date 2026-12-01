@@ -10,6 +10,8 @@ import '../controllers/sync_status_controller.dart';
 import '../utils/sync_status_messages.dart';
 
 const String retryErrorMessage = 'Não foi possível sincronizar agora.';
+const String dismissErrorMessage =
+    'Não foi possível guardar que você viu os avisos.';
 
 /// Abre o resumo da sincronização: situação, pendências, último envio e
 /// "Tentar de novo".
@@ -42,6 +44,13 @@ class SyncSummarySheet extends StatefulWidget {
 
 class _SyncSummarySheetState extends State<SyncSummarySheet> {
   bool _retryFailed = false;
+  bool _dismissFailed = false;
+
+  Future<void> _dismissConflicts() async {
+    setState(() => _dismissFailed = false);
+    final ok = await widget.controller.dismissConflicts();
+    if (mounted && !ok) setState(() => _dismissFailed = true);
+  }
 
   Future<void> _retry() async {
     setState(() => _retryFailed = false);
@@ -100,6 +109,14 @@ class _SyncSummarySheetState extends State<SyncSummarySheet> {
                     value: lastSyncLabel(status.lastSuccessAt, widget.clock()),
                   ),
                 ],
+                if (status.conflicts.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  _ConflictList(
+                    status: status,
+                    onDismiss: _dismissConflicts,
+                    dismissFailed: _dismissFailed,
+                  ),
+                ],
                 if (_retryFailed) ...[
                   const SizedBox(height: 12),
                   const KymBanner(message: retryErrorMessage),
@@ -141,6 +158,69 @@ class _Row extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Avisos de alterações descartadas por conflito (B22) e o "Entendi".
+class _ConflictList extends StatelessWidget {
+  const _ConflictList({
+    required this.status,
+    required this.onDismiss,
+    required this.dismissFailed,
+  });
+
+  final SyncStatus status;
+  final VoidCallback onDismiss;
+  final bool dismissFailed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: const Text(
+            'Alterações descartadas',
+            style: AppTextStyles.fieldLabel,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final notice in status.conflicts)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: MergeSemantics(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2),
+                    child: Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: AppColors.pendingFg,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(notice.message, style: AppTextStyles.body),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (dismissFailed) ...[
+          const SizedBox(height: 8),
+          const KymBanner(message: dismissErrorMessage),
+        ],
+        const SizedBox(height: 12),
+        KymButton(
+          label: 'Entendi',
+          variant: KymButtonVariant.secondary,
+          onPressed: onDismiss,
+        ),
+      ],
     );
   }
 }
