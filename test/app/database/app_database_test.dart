@@ -74,7 +74,7 @@ void main() {
   }
 
   group('criação do banco', () {
-    test('cria as cinco tabelas', () async {
+    test('cria as seis tabelas', () async {
       final rows = await db
           .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
           .get();
@@ -83,7 +83,14 @@ void main() {
       expect(
         names,
         containsAll(
-          ['stores', 'equipment', 'maintenance_orders', 'photos', 'outbox'],
+          [
+            'stores',
+            'equipment',
+            'maintenance_orders',
+            'photos',
+            'visits',
+            'outbox',
+          ],
         ),
       );
     });

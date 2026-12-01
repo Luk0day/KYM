@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_modular/flutter_modular.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/app.dart';
@@ -10,8 +11,13 @@ import 'app/database/app_database.dart';
 import 'app/database/seed/fake_data_seeder.dart';
 import 'app/di/auth_data_source_factory.dart';
 import 'app/di/session_storage_factory.dart';
+import 'app/di/store_assignment_data_source_factory.dart';
+import 'app/di/store_code_data_source_factory.dart';
 import 'app/di/sync_service_factory.dart';
+import 'app/di/technician_data_source_factory.dart';
+import 'app/storage/preferences_key_value_store.dart';
 import 'app/storage/secure_key_value_store.dart';
+import 'modules/reminders/external/local_notifications_reminder_scheduler.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,6 +48,16 @@ Future<void> main() async {
         databaseFactory: () => database,
         syncService: syncService,
         recoveryStoreFactory: SecureKeyValueStore.new,
+        storeAssignmentDataSourceFactory: createStoreAssignmentDataSource,
+        storeCodeDataSourceFactory: createStoreCodeDataSource,
+        technicianDataSourceFactory: createTechnicianDataSource,
+        showGoogleSignIn: Env.showGoogleSignIn,
+        preferencesStoreFactory: () =>
+            PreferencesKeyValueStore(SharedPreferencesAsync()),
+        // Lambda, não tear-off: o Modular tentaria injetar os parâmetros
+        // opcionais (como o relógio) e quebraria.
+        reminderNotificationsFactory: () =>
+            LocalNotificationsReminderScheduler(),
       ),
       child: const KymApp(),
     ),

@@ -3,7 +3,7 @@ import 'package:drift/drift.dart';
 import 'enums.dart';
 
 // Tabelas espelho do schema B04 do Supabase (stores, equipment,
-// maintenance_orders, photos) mais a outbox local.
+// maintenance_orders, photos, visits) mais a outbox local.
 //
 // Decisões:
 // - O id é o próprio uuid do servidor (texto). O Supabase aceita id enviado
@@ -27,6 +27,9 @@ class Stores extends Table {
   TextColumn get qrToken => text().unique()();
   BoolColumn get active => boolean().withDefault(const Constant(true))();
   DateTimeColumn get createdAt => dateTime().clientDefault(DateTime.now)();
+
+  /// `updated_at` do servidor (B20). Nulo = ainda não veio do servidor.
+  DateTimeColumn get updatedAt => dateTime().nullable()();
   DateTimeColumn get syncedAt => dateTime().nullable()();
 
   @override
@@ -54,6 +57,9 @@ class Equipments extends Table {
   DateTimeColumn get installedAt => dateTime().nullable()();
   TextColumn get notes => text().nullable()();
   DateTimeColumn get createdAt => dateTime().clientDefault(DateTime.now)();
+
+  /// `updated_at` do servidor (B20). Nulo = ainda não veio do servidor.
+  DateTimeColumn get updatedAt => dateTime().nullable()();
   DateTimeColumn get syncedAt => dateTime().nullable()();
 
   @override
@@ -84,6 +90,31 @@ class MaintenanceOrders extends Table {
   DateTimeColumn get updatedAt => dateTime().clientDefault(DateTime.now)();
   DateTimeColumn get syncedAt => dateTime().nullable()();
 
+  /// Local (B36): as observações mudaram no rascunho do registro e ainda não
+  /// foram para a outbox. Sobrevive ao app fechado no meio do registro.
+  BoolColumn get notesPendingPush =>
+      boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Itens do checklist da ordem (B36), espelho de `checklist_items`.
+@DataClassName('ChecklistItem')
+@TableIndex(name: 'checklist_order_idx', columns: {#orderId})
+class ChecklistItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get orderId =>
+      text().references(MaintenanceOrders, #id, onDelete: KeyAction.cascade)();
+  TextColumn get description => text()();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  /// Local: marcado ou desmarcado no rascunho e ainda não enfileirado. Cada
+  /// toque grava aqui; a outbox só recebe ao sair da tela ou ao concluir.
+  BoolColumn get pendingPush => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -108,6 +139,66 @@ class Photos extends Table {
   TextColumn get createdBy => text().nullable()();
   TextColumn get uploadStatus => textEnum<PhotoUploadStatus>()
       .clientDefault(() => PhotoUploadStatus.pending.name)();
+
+  /// Envios do arquivo que falharam (B23). Segue a mesma espera crescente da
+  /// outbox (`RetryPolicy`).
+  IntColumn get uploadAttempts => integer().withDefault(const Constant(0))();
+
+  /// Último erro do envio do arquivo, para o diagnóstico.
+  TextColumn get uploadError => text().nullable()();
+
+  /// Última tentativa de envio do arquivo (sucesso ou falha).
+  DateTimeColumn get lastUploadAt => dateTime().nullable()();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Check-in e check-out do técnico na loja (B33). O horário é o do aparelho
+/// no momento da leitura: offline não há outra fonte.
+@DataClassName('Visit')
+@TableIndex(name: 'visits_store_technician_idx', columns: {#storeId, #technicianId})
+class Visits extends Table {
+  TextColumn get id => text()();
+  TextColumn get storeId =>
+      text().references(Stores, #id, onDelete: KeyAction.cascade)();
+  TextColumn get technicianId => text()();
+  DateTimeColumn get checkedInAt => dateTime()();
+
+  /// Nulo enquanto a visita está aberta.
+  DateTimeColumn get checkedOutAt => dateTime().nullable()();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Assinatura do responsável pela loja (B39), espelho de `signatures`. Uma
+/// por ordem. O PNG fica no aparelho e sobe para o Storage depois da linha,
+/// como as fotos (B23).
+@DataClassName('SignatureEntry')
+class Signatures extends Table {
+  TextColumn get id => text()();
+  TextColumn get orderId => text().unique().references(
+    MaintenanceOrders,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  TextColumn get signerName => text()();
+
+  /// Caminho no Storage: `signatures/<orderId>.png`, exigido pela RLS.
+  TextColumn get storagePath => text()();
+
+  /// PNG no aparelho, usado também pelo comprovante (B41).
+  TextColumn get localPath => text().nullable()();
+  DateTimeColumn get signedAt => dateTime()();
+  TextColumn get createdBy => text().nullable()();
+  TextColumn get uploadStatus => textEnum<PhotoUploadStatus>()
+      .clientDefault(() => PhotoUploadStatus.pending.name)();
+  IntColumn get uploadAttempts => integer().withDefault(const Constant(0))();
+  TextColumn get uploadError => text().nullable()();
+  DateTimeColumn get lastUploadAt => dateTime().nullable()();
   DateTimeColumn get syncedAt => dateTime().nullable()();
 
   @override
@@ -137,4 +228,71 @@ class Outbox extends Table {
   /// exemplo, `opened_by = auth.uid()`), então a sync só manda os itens de
   /// quem está logado. Nulo nos itens anteriores à v2 do banco.
   TextColumn get userId => text().nullable()();
+}
+
+/// Marca da baixada incremental (B20), uma linha por tabela do servidor.
+/// Fica no Drift para ser apagada junto com o resto no logout (B16).
+@DataClassName('SyncStateEntry')
+class SyncState extends Table {
+  /// Tabela do servidor (`stores`, `equipment`…).
+  TextColumn get remoteTable => text()();
+
+  /// Maior `updated_at` recebido, como o servidor mandou (ISO 8601 em UTC,
+  /// com microssegundos). Fica em texto para não perder precisão: o relógio
+  /// do aparelho não entra na conta.
+  TextColumn get cursor => text().nullable()();
+
+  /// Última reconciliação completa (que também remove o que sumiu do
+  /// servidor). Hora do aparelho; só decide quando fazer a próxima.
+  DateTimeColumn get lastFullPullAt => dateTime().nullable()();
+
+  /// Usuário da última reconciliação completa. Se outro usuário entrar no
+  /// aparelho, a próxima baixada é completa e tira o que ele não pode ver
+  /// (o logout ainda não limpa o banco local).
+  TextColumn get userId => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {remoteTable};
+}
+
+/// Alterações locais descartadas por conflito com o servidor (B22). O
+/// indicador de sync mostra as que o usuário ainda não viu.
+@DataClassName('SyncConflictEntry')
+class SyncConflicts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get entity => textEnum<OutboxEntity>()();
+  TextColumn get entityId => text()();
+
+  /// Quem fez a alteração descartada. Só ele vê o aviso: num aparelho
+  /// compartilhado, quem entra depois não vê nem dispensa avisos de outro.
+  TextColumn get userId => text()();
+
+  /// Como o registro aparece para o usuário (equipamento e loja da ordem),
+  /// guardado na hora do conflito.
+  TextColumn get label => text().nullable()();
+
+  /// Mensagem do servidor, para diagnóstico.
+  TextColumn get reason => text()();
+  DateTimeColumn get detectedAt => dateTime().clientDefault(DateTime.now)();
+
+  /// Quando o usuário tocou em "Entendi". Nulo enquanto o aviso está ativo.
+  DateTimeColumn get dismissedAt => dateTime().nullable()();
+}
+
+/// Arquivos de fotos que ficaram no aparelho sem linha (B23): a foto foi
+/// apagada, por exemplo pela cascata da ordem removida na baixada. Quem
+/// preenche é o trigger `photos_orphan_file` (veja `AppDatabase`); o envio das
+/// fotos apaga cada arquivo e tira a linha daqui.
+@DataClassName('OrphanFile')
+class OrphanFiles extends Table {
+  TextColumn get path => text()();
+
+  /// O arquivo já estava no Storage quando a foto foi apagada. Se não
+  /// estava, esta é a única cópia: ela fica um tempo no aparelho antes de ser
+  /// apagada (veja `PhotoUploader.unsentOrphanRetention`).
+  BoolColumn get uploaded => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get detectedAt => dateTime().withDefault(currentDateAndTime)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {path};
 }

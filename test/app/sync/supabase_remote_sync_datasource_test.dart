@@ -109,6 +109,26 @@ void main() {
       );
     });
 
+    test('ordem que não volta no update (reatribuída ou apagada) é conflito',
+        () async {
+      respond = (_) async => jsonResponse([], 200);
+
+      await expectLater(
+        dataSource.push(
+          const RemoteOperation(
+            kind: RemoteOperationKind.update,
+            table: 'maintenance_orders',
+            id: 'o1',
+            data: {'status': 'em_andamento'},
+          ),
+        ),
+        throwsA(
+          isA<SyncConflictException>()
+              .having((e) => e.unreachable, 'unreachable', isTrue),
+        ),
+      );
+    });
+
     test('atualização sem colunas não chama o servidor', () async {
       await dataSource.push(
         const RemoteOperation(
@@ -136,6 +156,115 @@ void main() {
 
       expect(requests.single.method, 'DELETE');
       expect(requests.single.url.queryParameters['id'], 'eq.p1');
+    });
+
+    const assignment = {'store_id': 's1', 'user_id': 'u1'};
+
+    test('atribuição: inserção ignora duplicados pela chave composta',
+        () async {
+      await dataSource.push(
+        const RemoteOperation(
+          kind: RemoteOperationKind.insert,
+          table: 'store_assignments',
+          id: 's1:u1',
+          data: assignment,
+          keyColumns: ['store_id', 'user_id'],
+        ),
+      );
+
+      final request = requests.single;
+      expect(request.method, 'POST');
+      expect(request.url.path, '/rest/v1/store_assignments');
+      expect(request.url.queryParameters['on_conflict'], 'store_id,user_id');
+      expect(jsonDecode(request.body), assignment);
+    });
+
+    test('atribuição: exclusão filtra pelas duas colunas da chave', () async {
+      respond = (_) async => http.Response('', 204);
+
+      await dataSource.push(
+        const RemoteOperation(
+          kind: RemoteOperationKind.delete,
+          table: 'store_assignments',
+          id: 's1:u1',
+          data: assignment,
+          keyColumns: ['store_id', 'user_id'],
+        ),
+      );
+
+      final request = requests.single;
+      expect(request.method, 'DELETE');
+      expect(request.url.queryParameters['store_id'], 'eq.s1');
+      expect(request.url.queryParameters['user_id'], 'eq.u1');
+      expect(request.url.queryParameters.containsKey('id'), isFalse);
+    });
+
+    group('assinatura (B39)', () {
+      const signature = RemoteOperation(
+        kind: RemoteOperationKind.insert,
+        table: 'signatures',
+        id: 's1',
+        data: {
+          'id': 's1',
+          'order_id': 'o1',
+          'signer_name': 'Maria',
+          'storage_path': 'signatures/o1.png',
+          'signed_at': '2026-12-01T14:48:00.000Z',
+        },
+      );
+
+      test('inserida: pede a linha de volta e termina', () async {
+        respond = (_) async => jsonResponse([
+              {'id': 's1'},
+            ], 201);
+
+        await dataSource.push(signature);
+
+        expect(requests, hasLength(1));
+        expect(requests.single.headers['Prefer'], contains('ignore-duplicates'));
+        expect(requests.single.url.queryParameters['select'], 'id');
+      });
+
+      test('ignorada, mas a do servidor é esta mesma: vale como enviada',
+          () async {
+        respond = (request) async => request.method == 'POST'
+            ? jsonResponse(<Object>[], 201)
+            : jsonResponse({
+                'signer_name': 'Maria',
+                // O Postgres devolve com o fuso, não com Z.
+                'signed_at': '2026-12-01T14:48:00+00:00',
+              }, 200);
+
+        await dataSource.push(signature);
+
+        expect(requests.map((r) => r.method), ['POST', 'GET']);
+      });
+
+      test('ignorada e diferente do servidor: conflito', () async {
+        respond = (request) async => request.method == 'POST'
+            ? jsonResponse(<Object>[], 201)
+            : jsonResponse({
+                'signer_name': 'João',
+                'signed_at': '2026-11-30T10:00:00+00:00',
+              }, 200);
+
+        await expectLater(
+          dataSource.push(signature),
+          throwsA(isA<SyncConflictException>()),
+        );
+      });
+
+      test('outra assinatura na mesma ordem (23505): conflito', () async {
+        respond = (_) async => jsonResponse({
+              'code': '23505',
+              'message': 'duplicate key value violates unique constraint',
+            }, 409);
+
+        await expectLater(
+          dataSource.push(signature),
+          throwsA(isA<SyncConflictException>()),
+        );
+      });
     });
 
     test('recusa do RLS é erro do servidor com o código', () async {
@@ -175,6 +304,73 @@ void main() {
 
       await expectLater(
         dataSource.push(insert),
+        throwsA(isA<SyncNetworkException>()),
+      );
+    });
+  });
+
+  group('fetchChanges', () {
+    const at = '2026-11-18T10:00:00.123456Z';
+
+    setUp(() {
+      respond = (_) async => jsonResponse([
+            {'id': 's1', 'updated_at': at},
+          ], 200);
+    });
+
+    test('sem cursor: tudo, ordenado por updated_at e id, com limite',
+        () async {
+      final rows = await dataSource.fetchChanges('stores', limit: 500);
+
+      expect(rows.single['id'], 's1');
+      final url = requests.single.url;
+      expect(requests.single.method, 'GET');
+      expect(url.path, '/rest/v1/stores');
+      expect(url.queryParameters['order'],
+          'updated_at.asc.nullslast,id.asc.nullslast');
+      expect(url.queryParameters['limit'], '500');
+      expect(url.queryParameters.containsKey('updated_at'), isFalse);
+      expect(url.queryParameters.containsKey('or'), isFalse);
+    });
+
+    test('cursor sem id: updated_at >= marca', () async {
+      await dataSource.fetchChanges(
+        'equipment',
+        after: const PullCursor(updatedAt: at),
+        limit: 100,
+      );
+
+      expect(requests.single.url.queryParameters['updated_at'], 'gte.$at');
+    });
+
+    test('cursor com id: keyset com o instante entre aspas', () async {
+      await dataSource.fetchChanges(
+        'maintenance_orders',
+        after: const PullCursor(updatedAt: at, id: 'o1'),
+        limit: 100,
+      );
+
+      expect(
+        requests.single.url.queryParameters['or'],
+        '(updated_at.gt."$at",and(updated_at.eq."$at",id.gt.o1))',
+      );
+    });
+
+    test('erros seguem a mesma classificação do envio', () async {
+      respond = (_) async => jsonResponse({
+            'code': '42703',
+            'message': 'column stores.updated_at does not exist',
+          }, 400);
+      await expectLater(
+        dataSource.fetchChanges('stores', limit: 10),
+        throwsA(
+          isA<SyncServerException>().having((e) => e.code, 'code', '42703'),
+        ),
+      );
+
+      respond = (_) async => throw const SocketException('sem rota');
+      await expectLater(
+        dataSource.fetchChanges('stores', limit: 10),
         throwsA(isA<SyncNetworkException>()),
       );
     });
@@ -250,6 +446,20 @@ void main() {
         expect(classifySyncError(error), isA<SyncServerException>(),
             reason: '$error');
       }
+    });
+
+    test('ordem encerrada (KY409) vira conflito, não falha a repetir', () {
+      final error = classifySyncError(
+        const PostgrestException(
+          message: 'a ordem o1 está concluida',
+          code: 'KY409',
+        ),
+      );
+      expect(error, isA<SyncConflictException>());
+      // A ordem continua visível: só a alteração local é descartada.
+      expect((error as SyncConflictException).unreachable, isFalse);
+      expect(error.code, 'KY409');
+      expect(error.toString(), 'Conflito: a ordem o1 está concluida');
     });
 
     test('mantém o que já é SyncException', () {

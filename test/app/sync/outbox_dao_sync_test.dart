@@ -61,6 +61,59 @@ void main() {
     expect(inFlight.lastAttemptAt, isNull);
   });
 
+  group('discardUnsent', () {
+    Future<bool> discard(String id) =>
+        db.outboxDao.discardUnsent(OutboxEntity.photo, id);
+
+    test('tira pendentes e falhos só do registro', () async {
+      final pending = await enqueue('a');
+      final failed = await enqueue('a');
+      final other = await enqueue('b');
+      await failTimes(failed, 5);
+
+      expect(await discard('a'), isTrue);
+
+      expect(await db.outboxDao.findById(pending), isNull);
+      expect(await db.outboxDao.findById(failed), isNull);
+      expect(await db.outboxDao.findById(other), isNotNull);
+    });
+
+    test('mantém os concluídos e o mesmo id em outra entidade', () async {
+      final done = await enqueue('a');
+      await db.outboxDao.markDone(done);
+      final order = await db.outboxDao.enqueue(
+        operation: OutboxOperation.update,
+        entity: OutboxEntity.maintenanceOrder,
+        entityId: 'a',
+        userId: 'u1',
+        payload: {'id': 'a'},
+      );
+
+      expect(await discard('a'), isTrue);
+
+      expect(await db.outboxDao.findById(done), isNotNull);
+      expect(await db.outboxDao.findById(order), isNotNull);
+    });
+
+    test('não tira nada se algum está sendo enviado', () async {
+      final processing = await enqueue('a');
+      final pending = await enqueue('a');
+      await db.outboxDao.markProcessing(processing);
+
+      expect(await discard('a'), isFalse);
+
+      expect(await db.outboxDao.findById(processing), isNotNull);
+      expect(await db.outboxDao.findById(pending), isNotNull);
+    });
+
+    test('item descartado não entra mais em envio', () async {
+      final id = await enqueue('a');
+      await discard('a');
+
+      expect(await db.outboxDao.markProcessing(id), isFalse);
+    });
+  });
+
   test('release devolve o estado anterior sem somar tentativa', () async {
     final id = await enqueue('a');
     final at = DateTime(2026, 11, 18, 9, 30);
@@ -200,11 +253,47 @@ void main() {
     expect(items.map((e) => e.id), [first, second]);
   });
 
-  test('migração v1 → v2 adiciona lastAttemptAt e userId sem perder a fila',
+  test('migração v1 → última mantém fila, lojas e fotos e cria as tabelas novas',
       () async {
     final legacy = AppDatabase.forTesting(
       NativeDatabase.memory(
         setup: (raw) {
+          raw.execute('''
+            CREATE TABLE stores (
+              id TEXT NOT NULL PRIMARY KEY,
+              name TEXT NOT NULL,
+              code TEXT NULL UNIQUE,
+              address TEXT NULL,
+              city TEXT NULL,
+              latitude REAL NULL,
+              longitude REAL NULL,
+              qr_token TEXT NOT NULL UNIQUE,
+              active INTEGER NOT NULL DEFAULT 1,
+              created_at INTEGER NOT NULL,
+              synced_at INTEGER NULL
+            );
+          ''');
+          raw.execute('''
+            CREATE TABLE equipment (
+              id TEXT NOT NULL PRIMARY KEY,
+              store_id TEXT NOT NULL REFERENCES stores (id) ON DELETE CASCADE,
+              name TEXT NOT NULL,
+              category TEXT NULL,
+              brand TEXT NULL,
+              model TEXT NULL,
+              serial_number TEXT NULL,
+              qr_token TEXT NOT NULL UNIQUE,
+              status TEXT NOT NULL DEFAULT 'operando',
+              installed_at INTEGER NULL,
+              notes TEXT NULL,
+              created_at INTEGER NOT NULL,
+              synced_at INTEGER NULL
+            );
+          ''');
+          raw.execute('''
+            INSERT INTO stores (id, name, qr_token, created_at)
+            VALUES ('s1', 'Loja', 'qr-s1', 1763000000);
+          ''');
           raw.execute('''
             CREATE TABLE outbox (
               id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -223,6 +312,55 @@ void main() {
               (operation, entity, entity_id, payload, status, created_at)
             VALUES ('insert', 'photo', 'p1', '{}', 'pending', 1763000000);
           ''');
+          raw.execute('''
+            CREATE TABLE maintenance_orders (
+              id TEXT NOT NULL PRIMARY KEY,
+              equipment_id TEXT NOT NULL REFERENCES equipment (id) ON DELETE CASCADE,
+              store_id TEXT NOT NULL REFERENCES stores (id) ON DELETE CASCADE,
+              type TEXT NOT NULL,
+              status TEXT NOT NULL,
+              description TEXT NULL,
+              notes TEXT NULL,
+              scheduled_for INTEGER NULL,
+              opened_by TEXT NULL,
+              assigned_to TEXT NULL,
+              started_at INTEGER NULL,
+              completed_at INTEGER NULL,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              synced_at INTEGER NULL
+            );
+          ''');
+          raw.execute('''
+            CREATE TABLE photos (
+              id TEXT NOT NULL PRIMARY KEY,
+              order_id TEXT NOT NULL REFERENCES maintenance_orders (id) ON DELETE CASCADE,
+              storage_path TEXT NOT NULL,
+              local_path TEXT NULL,
+              kind TEXT NOT NULL,
+              taken_at INTEGER NOT NULL,
+              created_by TEXT NULL,
+              upload_status TEXT NOT NULL,
+              synced_at INTEGER NULL
+            );
+          ''');
+          raw.execute('''
+            INSERT INTO equipment (id, store_id, name, qr_token, created_at)
+            VALUES ('e1', 's1', 'Freezer', 'qr-e1', 1763000000);
+          ''');
+          raw.execute('''
+            INSERT INTO maintenance_orders
+              (id, equipment_id, store_id, type, status, created_at, updated_at)
+            VALUES ('o1', 'e1', 's1', 'corretiva', 'aberta', 1763000000,
+                    1763000000);
+          ''');
+          raw.execute('''
+            INSERT INTO photos
+              (id, order_id, storage_path, local_path, kind, taken_at,
+               upload_status)
+            VALUES ('p1', 'o1', 'orders/o1/p1.jpg', '/fotos/p1.jpg', 'depois',
+                    1763000000, 'pending');
+          ''');
           raw.execute('PRAGMA user_version = 1;');
         },
       ),
@@ -240,5 +378,22 @@ void main() {
       (await legacy.outboxDao.findById(items.single.id))!.lastAttemptAt,
       isNotNull,
     );
+
+    final store = await legacy.storesDao.findById('s1');
+    expect(store!.name, 'Loja');
+    expect(store.updatedAt, isNull);
+    await legacy.pullDao.saveCursor('stores', '2026-11-18T10:00:00.000Z');
+    expect(
+      (await legacy.pullDao.stateFor('stores'))!.cursor,
+      '2026-11-18T10:00:00.000Z',
+    );
+
+    // v5 (B23): as fotos ganham as colunas das novas tentativas do envio.
+    final photo = await legacy.photosDao.findById('p1');
+    expect(photo!.localPath, '/fotos/p1.jpg');
+    expect(photo.uploadAttempts, 0);
+    expect(photo.uploadError, isNull);
+    // v4 (B22): tabela de avisos de conflito.
+    expect(await legacy.syncConflictsDao.watchActive().first, isEmpty);
   });
 }

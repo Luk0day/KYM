@@ -27,13 +27,31 @@ class EquipmentDetail {
   bool get hasMoreHistory => history.length > equipmentHistoryPreviewLimit;
 
   /// Ordem em aberto atribuída ao usuário (libera "Registrar manutenção").
-  bool hasOpenOrderAssignedTo(String userId) => history.any(
-    (o) =>
-        o.assignedTo == userId &&
-        (o.status == OrderStatus.aberta ||
-            o.status == OrderStatus.agendada ||
-            o.status == OrderStatus.emAndamento),
-  );
+  bool hasOpenOrderAssignedTo(String userId) =>
+      openOrderAssignedTo(userId) != null;
+
+  /// A ordem que "Registrar manutenção" abre (B36): a em andamento, senão a
+  /// de data agendada mais próxima.
+  MaintenanceOrder? openOrderAssignedTo(String userId) {
+    MaintenanceOrder? best;
+    for (final o in history) {
+      if (o.assignedTo != userId || !_isOpen(o.status)) continue;
+      if (best == null) {
+        best = o;
+        continue;
+      }
+      final running = o.status == OrderStatus.emAndamento;
+      final bestRunning = best.status == OrderStatus.emAndamento;
+      if (running != bestRunning) {
+        if (running) best = o;
+        continue;
+      }
+      final due = o.scheduledFor;
+      final bestDue = best.scheduledFor;
+      if (due != null && (bestDue == null || due.isBefore(bestDue))) best = o;
+    }
+    return best;
+  }
 
   /// Próxima manutenção preventiva: a data agendada mais próxima entre as
   /// preventivas em aberto. `null` se não houver nenhuma agendada.

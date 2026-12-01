@@ -9,7 +9,13 @@ class OutboxMapper {
   const OutboxMapper();
 
   /// Colunas que só existem no banco local e não podem ir ao servidor.
-  static const _localOnlyColumns = {'synced_at', 'local_path', 'upload_status'};
+  static const _localOnlyColumns = {
+    'synced_at',
+    'local_path',
+    'upload_status',
+    'pending_push',
+    'notes_pending_push',
+  };
 
   /// Colunas que apontam para outros registros. Um item que referencia um
   /// registro cujo envio falhou precisa esperar por ele.
@@ -30,8 +36,20 @@ class OutboxMapper {
         if (!_localOnlyColumns.contains(toSnakeCase(key)))
           toSnakeCase(key): value,
     };
-    // O id do item manda: o payload pode não trazê-lo (atualizações parciais).
-    data['id'] = entry.entityId;
+    final keyColumns = keyColumnsFor(entry.entity);
+    if (keyColumns.contains('id')) {
+      // O id do item manda: o payload pode não trazê-lo (atualizações
+      // parciais).
+      data['id'] = entry.entityId;
+    } else {
+      final missing = keyColumns.where((c) => data[c] is! String);
+      if (missing.isNotEmpty) {
+        throw FormatException(
+          'payload da outbox sem a chave ${missing.join(', ')}',
+          entry.payload,
+        );
+      }
+    }
 
     return RemoteOperation(
       kind: switch (entry.operation) {
@@ -42,6 +60,7 @@ class OutboxMapper {
       table: tableFor(entry.entity),
       id: entry.entityId,
       data: data,
+      keyColumns: keyColumns,
     );
   }
 
@@ -58,6 +77,16 @@ class OutboxMapper {
         OutboxEntity.equipment => 'equipment',
         OutboxEntity.maintenanceOrder => 'maintenance_orders',
         OutboxEntity.photo => 'photos',
+        OutboxEntity.visit => 'visits',
+        OutboxEntity.checklistItem => 'checklist_items',
+        OutboxEntity.signature => 'signatures',
+        OutboxEntity.storeAssignment => 'store_assignments',
+      };
+
+  /// Colunas que identificam a linha no servidor.
+  static List<String> keyColumnsFor(OutboxEntity entity) => switch (entity) {
+        OutboxEntity.storeAssignment => const ['store_id', 'user_id'],
+        _ => const ['id'],
       };
 
   /// `storeId` → `store_id`. Nomes já em `snake_case` ficam como estão.

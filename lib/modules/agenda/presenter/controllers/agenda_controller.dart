@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../auth/domain/entities/authenticated_user.dart';
 import '../../../orders/domain/entities/agenda_item.dart';
+import '../../../orders/domain/entities/maintenance_order.dart';
 import '../../../orders/domain/entities/order_situation.dart';
 import '../../domain/entities/agenda_filter.dart';
 import '../../domain/entities/agenda_section.dart';
@@ -66,6 +67,33 @@ class AgendaController extends ChangeNotifier {
 
   List<AgendaSection> get sections =>
       _buildAgenda(items: _items, filter: filter, today: _clock());
+
+  /// Botão "Iniciar próxima vistoria" (B36): a ordem em andamento, senão a
+  /// pendente com a data mais próxima (sem data por último). Ignora os
+  /// filtros da tela.
+  AgendaItem? get nextVisit {
+    AgendaItem? best;
+    for (final item in _items) {
+      final order = item.order;
+      if (order.status == OrderStatus.concluida ||
+          order.status == OrderStatus.cancelada) {
+        continue;
+      }
+      if (best == null || _comesFirst(order, best.order)) best = item;
+    }
+    return best;
+  }
+
+  static bool _comesFirst(MaintenanceOrder a, MaintenanceOrder b) {
+    final aRunning = a.status == OrderStatus.emAndamento;
+    final bRunning = b.status == OrderStatus.emAndamento;
+    if (aRunning != bRunning) return aRunning;
+    final aDate = a.scheduledFor;
+    final bDate = b.scheduledFor;
+    if (aDate == null) return false;
+    if (bDate == null) return true;
+    return aDate.isBefore(bDate);
+  }
 
   AgendaSummary get summary =>
       _buildAgenda.summary(items: _items, today: _clock());

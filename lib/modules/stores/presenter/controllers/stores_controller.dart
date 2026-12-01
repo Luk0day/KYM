@@ -14,11 +14,6 @@ import '../utils/stores_messages.dart';
 
 enum StoresStatus { loading, ready, error }
 
-/// Estado da sincronização mostrado no selo do topo da tela. Começa em
-/// [unknown] (selo escondido): a tela não sabe se os dados locais estão em dia
-/// até uma sincronização real terminar.
-enum SyncIndicator { unknown, synced, offline, failed }
-
 class StoresController extends ChangeNotifier {
   StoresController(
     this._watchStores,
@@ -38,7 +33,6 @@ class StoresController extends ChangeNotifier {
   List<StoreSummary> _visible = const [];
   StoreListResult _result = StoreListResult.empty;
   StoreFilter _filter = const StoreFilter();
-  SyncIndicator _syncIndicator = SyncIndicator.unknown;
   String? _syncMessage;
   bool _isRefreshing = false;
   bool _disposed = false;
@@ -48,7 +42,6 @@ class StoresController extends ChangeNotifier {
   StoresStatus get status => _status;
   StoreListResult get result => _result;
   StoreFilter get filter => _filter;
-  SyncIndicator get syncIndicator => _syncIndicator;
   String? get syncMessage => _syncMessage;
 
   /// Começa a observar o banco local. Chamar de novo não faz nada.
@@ -97,20 +90,15 @@ class StoresController extends ChangeNotifier {
     _syncMessage = null;
 
     try {
-      // Sem sincronização real, o selo continua como estava (escondido).
-      if (await _refreshStores()) {
-        _syncIndicator = SyncIndicator.synced;
-      }
+      // O selo de sincronização é o indicador global (B21), que acompanha o
+      // serviço sozinho; aqui só interessa avisar se esta tentativa falhou.
+      await _refreshStores();
       notifyListeners();
       return true;
     } on SyncFailure catch (failure) {
       _syncMessage = failure.type.userMessage;
-      _syncIndicator = failure.type == SyncFailureType.offline
-          ? SyncIndicator.offline
-          : SyncIndicator.failed;
     } catch (_) {
       _syncMessage = SyncFailureType.unexpected.userMessage;
-      _syncIndicator = SyncIndicator.failed;
     } finally {
       _isRefreshing = false;
     }

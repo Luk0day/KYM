@@ -23,7 +23,11 @@ const _tecnico = AuthenticatedUser(
   role: UserRole.tecnico,
 );
 
-AgendaItem _item(String name, DateTime date) => AgendaItem(
+AgendaItem _item(
+  String name,
+  DateTime? date, {
+  OrderStatus status = OrderStatus.agendada,
+}) => AgendaItem(
   equipmentName: name,
   storeName: 'Loja Centro',
   order: MaintenanceOrder(
@@ -31,7 +35,7 @@ AgendaItem _item(String name, DateTime date) => AgendaItem(
     equipmentId: 'eq',
     storeId: 'loja',
     type: OrderType.preventiva,
-    status: OrderStatus.agendada,
+    status: status,
     scheduledFor: date,
     assignedTo: 'tec',
     createdAt: _now,
@@ -72,6 +76,46 @@ void main() {
     expect(controller.filter.start, DateTime(2026, 11, 15));
     controller.dispose();
   });
+
+  test(
+    'próxima vistoria: em andamento primeiro, depois a data mais próxima',
+    () async {
+      final controller = create()..start();
+      addTearDown(controller.dispose);
+      expect(controller.nextVisit, isNull);
+
+      items.add([
+        _item('sem data', null),
+        _item(
+          'concluida',
+          DateTime(2026, 11, 1),
+          status: OrderStatus.concluida,
+        ),
+        _item('depois', DateTime(2026, 11, 20)),
+        _item('antes', DateTime(2026, 11, 2)),
+      ]);
+      await pumpEventQueue();
+      expect(controller.nextVisit?.equipmentName, 'antes');
+
+      items.add([
+        _item('antes', DateTime(2026, 11, 2)),
+        _item(
+          'andamento',
+          DateTime(2026, 11, 30),
+          status: OrderStatus.emAndamento,
+        ),
+      ]);
+      await pumpEventQueue();
+      expect(controller.nextVisit?.equipmentName, 'andamento');
+
+      items.add([
+        _item('cancelada', null, status: OrderStatus.cancelada),
+        _item('sem data', null),
+      ]);
+      await pumpEventQueue();
+      expect(controller.nextVisit?.equipmentName, 'sem data');
+    },
+  );
 
   test('técnico pede só as ordens atribuídas a ele', () {
     create().start();

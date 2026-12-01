@@ -10,17 +10,24 @@ import '../controllers/stores_controller.dart';
 import '../utils/stores_messages.dart';
 import '../widgets/store_filter_chips.dart';
 import '../widgets/store_tile.dart';
-import '../widgets/sync_status_pill.dart';
 
 class StoresPage extends StatefulWidget {
   const StoresPage({
     super.key,
     required this.controller,
     required this.onStoreSelected,
+    this.onCreateStore,
+    this.syncIndicator,
   });
 
   final StoresController controller;
   final ValueChanged<StoreSummary> onStoreSelected;
+
+  /// Só o gestor cadastra lojas (B29); nulo esconde o botão.
+  final VoidCallback? onCreateStore;
+
+  /// Indicador global de sincronização (B21), no topo à direita.
+  final Widget? syncIndicator;
 
   @override
   State<StoresPage> createState() => _StoresPageState();
@@ -61,7 +68,17 @@ class _StoresPageState extends State<StoresPage> {
 
   @override
   Widget build(BuildContext context) {
+    final onCreate = widget.onCreateStore;
     return Scaffold(
+      floatingActionButton: onCreate == null
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: onCreate,
+              backgroundColor: AppColors.primary,
+              foregroundColor: AppColors.onPrimary,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Nova loja', style: AppTextStyles.button),
+            ),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: _controller,
@@ -90,36 +107,43 @@ class _StoresPageState extends State<StoresPage> {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  header: true,
-                  child: const Text('Lojas', style: AppTextStyles.screenTitle),
-                ),
-                if (ready) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    // O total do perfil, não o resultado da busca (Figma).
-                    storeCountLabel(_controller.result.totalVisible),
-                    style: AppTextStyles.metadata,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child:
+                        const Text('Lojas', style: AppTextStyles.screenTitle),
                   ),
+                  if (ready) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      // O total do perfil, não o resultado da busca (Figma).
+                      storeCountLabel(_controller.result.totalVisible),
+                      style: AppTextStyles.metadata,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          // Sem sincronização concluída, a tela não afirma que está em dia.
-          if (_controller.syncIndicator != SyncIndicator.unknown) ...[
-            const SizedBox(width: 12),
-            Flexible(
-              child: SyncStatusPill(indicator: _controller.syncIndicator),
-            ),
+            if (widget.syncIndicator case final indicator?) ...[
+              const SizedBox(width: 12),
+              // Largura própria, colada à direita; com fonte grande, no
+              // máximo metade da linha (o rótulo quebra).
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth / 2,
+                ),
+                child: indicator,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -189,7 +213,13 @@ class _StoresPageState extends State<StoresPage> {
     } else {
       child = ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        // Espaço para o botão "Nova loja" não cobrir o último cartão.
+        padding: EdgeInsets.fromLTRB(
+          20,
+          12,
+          20,
+          widget.onCreateStore == null ? 24 : 96,
+        ),
         itemCount: result.items.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {

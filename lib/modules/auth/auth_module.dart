@@ -4,6 +4,8 @@ import '../../app/storage/key_value_store.dart';
 import 'auth_routes.dart';
 import 'domain/errors/auth_failure.dart';
 import 'domain/repositories/auth_repository.dart';
+import 'domain/services/local_data_cleaner.dart';
+import 'domain/usecases/clear_local_data.dart';
 import 'domain/usecases/get_current_user.dart';
 import 'domain/usecases/send_password_reset_email.dart';
 import 'domain/usecases/sign_in_with_email.dart';
@@ -34,6 +36,8 @@ class AuthModule extends Module {
     required this.dataSourceFactory,
     required this.authenticatedRoute,
     this.recoveryStoreFactory,
+    this.showGoogleSignIn = true,
+    this.localDataCleanerFactory,
   });
 
   final AuthDataSource Function() dataSourceFactory;
@@ -42,6 +46,13 @@ class AuthModule extends Module {
   /// Onde fica a marca de recuperação de senha em andamento. Sem ela, a marca
   /// vive só na memória (testes).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Mostra o botão "Continuar com Google" no login.
+  final bool showGoogleSignIn;
+
+  /// Limpa o banco local no logout (B16). Nulo no modo fake e nos testes que
+  /// não precisam disso.
+  final LocalDataCleaner Function()? localDataCleanerFactory;
 
   @override
   void register(ModularContext c) {
@@ -60,7 +71,16 @@ class AuthModule extends Module {
       ..addLazySingleton<SendPasswordResetEmail>(SendPasswordResetEmail.new)
       ..addLazySingleton<UpdatePassword>(UpdatePassword.new)
       ..addLazySingleton<WatchPasswordRecovery>(WatchPasswordRecovery.new)
-      ..addLazySingleton<SessionController>(SessionController.new)
+      ..addLazySingleton<SessionController>(
+        (GetCurrentUser getCurrentUser, SignOut signOut) => SessionController(
+          getCurrentUser,
+          signOut,
+          clearLocalData: switch (localDataCleanerFactory) {
+            final factory? => ClearLocalData(factory()),
+            null => null,
+          },
+        ),
+      )
       ..addLazySingleton<PasswordRecoveryController>(
         PasswordRecoveryController.new,
       )
@@ -87,6 +107,7 @@ class AuthModule extends Module {
             context.navigate(authenticatedRoute);
           },
           onForgotPassword: () => context.navigate(AuthRoutes.forgotPassword),
+          showGoogleSignIn: showGoogleSignIn,
         ),
       )
       ..route(

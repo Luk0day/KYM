@@ -6,11 +6,21 @@ import 'package:kym/app/app.dart';
 import 'package:kym/app/app_module.dart';
 import 'package:kym/app/database/app_database.dart';
 import 'package:kym/modules/auth/infra/datasources/fake_auth_datasource.dart';
+import 'package:kym/modules/auth/presenter/pages/login_page.dart';
 import 'package:kym/modules/home/home_routes.dart';
 import 'package:kym/modules/home/presenter/pages/shell_page.dart';
 import 'package:kym/modules/scanner/presenter/pages/scanner_page.dart';
 import 'package:kym/modules/scanner/scanner_routes.dart';
+import 'package:kym/modules/stores/presenter/pages/store_detail_page.dart';
+import 'package:kym/modules/stores/presenter/pages/store_form_page.dart';
+import 'package:kym/shared/presenter/widgets/kym_form_scaffold.dart';
+import 'package:kym/modules/sync/presenter/widgets/sync_status_badge.dart';
+import 'package:kym/modules/sync/presenter/widgets/sync_summary_sheet.dart';
 import 'package:kym/shared/presenter/widgets/kym_bottom_nav_bar.dart';
+import 'package:kym/modules/reminders/domain/entities/reminder.dart';
+import 'package:kym/modules/reminders/presenter/widgets/reminder_permission_dialog.dart';
+
+import '../support/reminder_fakes.dart';
 
 /// Como `testWidgets`, mas desmonta o app no fim: ao cancelar os streams da aba
 /// Lojas o Drift agenda um timer, e ele não pode ficar pendente.
@@ -25,6 +35,8 @@ void shellTest(String name, Future<void> Function(WidgetTester tester) body) {
 Future<void> _pumpApp(
   WidgetTester tester, {
   Size size = const Size(390, 844),
+  FakeReminderNotifications? reminders,
+  Duration authLatency = Duration.zero,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -37,8 +49,10 @@ Future<void> _pumpApp(
   await tester.pumpWidget(
     ModularApp(
       module: AppModule(
-        authDataSourceFactory: () => FakeAuthDataSource(latency: Duration.zero),
+        authDataSourceFactory: () => FakeAuthDataSource(latency: authLatency),
         databaseFactory: () => db,
+        reminderNotificationsFactory:
+            reminders == null ? null : () => reminders,
         // O scanner real não roda em teste: a câmera vira um espaço vazio.
         scannerCameraBuilder: (
           context, {
@@ -79,6 +93,8 @@ void _navigateFromRoot(WidgetTester tester, String path) {
 }
 
 void main() {
+  reminderTests();
+
   group('barra por perfil', () {
     shellTest('técnico: Painel, Lojas, Escanear, Agenda e Perfil', (
       tester,
@@ -94,7 +110,7 @@ void main() {
         'Perfil',
       ]);
       expect(find.text('Olá, Técnico'), findsOneWidget);
-      expect(find.text('Técnico'), findsWidgets);
+      expect(find.text('Técnico · 0 visitas hoje'), findsOneWidget);
     });
 
     shellTest('gestor: Painel, Lojas, Agenda, QR Codes e Perfil', (
@@ -176,6 +192,26 @@ void main() {
 
       expect(find.byType(ScannerPage), findsNothing);
       expect(find.text('Olá, Técnico'), findsOneWidget);
+    });
+
+    shellTest('trocar de aba durante a saída ainda termina no login', (
+      tester,
+    ) async {
+      // Saída lenta, como um "Sincronizar e sair" enviando fotos.
+      await _pumpApp(tester, authLatency: const Duration(seconds: 2));
+      await _signIn(tester, 'tecnico@kym.test');
+      await tester.tap(find.text('Perfil'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Sair da conta'));
+      await tester.pump(const Duration(milliseconds: 100));
+      // A tela de perfil sai de cena antes de a saída terminar.
+      await tester.tap(find.text('Lojas'));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ShellPage), findsNothing);
+      expect(find.byType(LoginPage), findsOneWidget);
     });
 
     shellTest('sair e entrar com outro perfil troca a barra', (tester) async {
@@ -293,6 +329,31 @@ void main() {
       expect(find.byType(KymBottomNavBar), findsOneWidget);
     });
 
+    shellTest('indicador de sync no Painel, nas Lojas e no Perfil', (
+      tester,
+    ) async {
+      await _pumpApp(tester);
+      await _signIn(tester, 'tecnico@kym.test');
+
+      // Modo fake: sem sincronização, o selo fica neutro.
+      for (final tab in ['Painel', 'Lojas', 'Perfil']) {
+        await tester.tap(find.text(tab).last);
+        await tester.pumpAndSettle();
+        expect(find.byType(SyncStatusBadge), findsOneWidget, reason: tab);
+        expect(find.text('Sem sincronização'), findsOneWidget, reason: tab);
+      }
+
+      await tester.tap(find.byType(SyncStatusBadge));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(SyncSummarySheet),
+          matching: find.textContaining('desligada'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     shellTest('barra segue as diretrizes de acessibilidade', (tester) async {
       final handle = tester.ensureSemantics();
       await _pumpApp(tester);
@@ -303,6 +364,176 @@ void main() {
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
       await expectLater(tester, meetsGuideline(textContrastGuideline));
       handle.dispose();
+    });
+  });
+}
+
+String? _selectedTab(WidgetTester tester) {
+  final bar = tester.widget<KymBottomNavBar>(find.byType(KymBottomNavBar));
+  final index = bar.selectedIndex;
+  return index == null ? null : bar.items[index].label;
+}
+
+void reminderTests() {
+  group('lembretes (B49)', () {
+    shellTest('técnico sem permissão: explica e pede no primeiro acesso', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications()..granted = false;
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'tecnico@kym.test');
+
+      expect(find.text(reminderPermissionExplanation), findsOneWidget);
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+
+      expect(reminders.requestCalls, 1);
+      // Sem ordens no banco, a lista agendada fica vazia.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(reminders.scheduled, isEmpty);
+
+      // Saiu e entrou de novo: não pergunta outra vez.
+      await _signOut(tester);
+      await _signIn(tester, 'tecnico@kym.test');
+      expect(find.text(reminderPermissionExplanation), findsNothing);
+    });
+
+    shellTest('lojista não vê a explicação', (tester) async {
+      final reminders = FakeReminderNotifications()..granted = false;
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'lojista@kym.test');
+
+      expect(find.text(reminderPermissionExplanation), findsNothing);
+      expect(reminders.cancelAllCalls, greaterThan(0));
+    });
+
+    shellTest('o resumo do gestor abre a agenda', (tester) async {
+      final reminders = FakeReminderNotifications()
+        ..launchTarget = const OverdueOrdersTarget()
+        ..launchUserId = 'fake-gestor-id';
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+
+      expect(_selectedTab(tester), 'Agenda');
+
+      await tester.tap(find.text('Painel'));
+      await tester.pumpAndSettle();
+      expect(_selectedTab(tester), 'Painel');
+
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pumpAndSettle();
+      expect(_selectedTab(tester), 'Agenda');
+    });
+
+    shellTest('toque guardado antes de a casca existir abre depois do '
+        'primeiro quadro, sem erro', (tester) async {
+      final reminders = FakeReminderNotifications();
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+      await _signOut(tester);
+
+      // Sem sessão e sem casca: o toque fica guardado.
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pump();
+
+      // A casca nova entrega o toque guardado fora do `initState`.
+      await _signIn(tester, 'gestor@kym.test');
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ShellPage), findsOneWidget);
+      expect(_selectedTab(tester), 'Agenda');
+    });
+
+    shellTest('o resumo fecha a tela aberta por cima antes de ir à agenda', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications();
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+      await tester.tap(find.text('Lojas'));
+      await tester.pumpAndSettle();
+      tester
+          .element(find.byType(ShellPage))
+          .pushNamed(HomeRoutes.loja('s1'))
+          .ignore();
+      await tester.pumpAndSettle();
+      expect(find.byType(StoreDetailPage), findsOneWidget);
+
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StoreDetailPage), findsNothing);
+      expect(_selectedTab(tester), 'Agenda');
+    });
+
+    shellTest('o resumo não descarta um formulário preenchido sem perguntar', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications();
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+      await tester.tap(find.text('Lojas'));
+      await tester.pumpAndSettle();
+      tester
+          .element(find.byType(ShellPage))
+          .pushNamed(HomeRoutes.novaLoja)
+          .ignore();
+      await tester.pumpAndSettle();
+      expect(find.byType(StoreFormPage), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField).first, 'Loja nova');
+      await tester.pumpAndSettle();
+
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pumpAndSettle();
+
+      // O formulário pergunta antes de descartar, e a aba não muda por baixo.
+      expect(find.text(KymFormScaffold.discardTitle), findsOneWidget);
+      expect(find.byType(StoreFormPage), findsOneWidget);
+      final shell = tester.element(
+        find.byType(ShellPage, skipOffstage: false),
+      );
+      expect(shell.routeState().uri.path, HomeRoutes.lojas);
+
+      await tester.tap(find.text('Continuar editando'));
+      await tester.pumpAndSettle();
+      expect(find.text('Loja nova'), findsOneWidget);
+    });
+
+    shellTest('o resumo fecha um formulário sem alterações e um diálogo', (
+      tester,
+    ) async {
+      final reminders = FakeReminderNotifications();
+      addTearDown(reminders.close);
+      await _pumpApp(tester, reminders: reminders);
+      await _signIn(tester, 'gestor@kym.test');
+      await tester.tap(find.text('Lojas'));
+      await tester.pumpAndSettle();
+      tester
+          .element(find.byType(ShellPage))
+          .pushNamed(HomeRoutes.novaLoja)
+          .ignore();
+      await tester.pumpAndSettle();
+      showDialog<void>(
+        context: tester.element(find.byType(StoreFormPage)),
+        builder: (_) => const AlertDialog(content: Text('aberto')),
+      ).ignore();
+      await tester.pumpAndSettle();
+
+      reminders.tap(const OverdueOrdersTarget(), userId: 'fake-gestor-id');
+      await tester.pumpAndSettle();
+
+      expect(find.text('aberto'), findsNothing);
+      expect(find.byType(StoreFormPage), findsNothing);
+      expect(_selectedTab(tester), 'Agenda');
     });
   });
 }

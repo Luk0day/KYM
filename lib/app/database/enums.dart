@@ -42,13 +42,40 @@ enum PhotoKind {
 }
 
 /// Estado local do envio da foto (não existe no Supabase).
-enum PhotoUploadStatus { pending, uploading, uploaded, failed }
+///
+/// Dois estados são finais: não voltam à fila nem pelo "Tentar de novo" e
+/// saem das contagens do indicador, porque repetir não muda nada. O motivo
+/// fica em `uploadError`.
+/// - [missing]: o arquivo local não existe mais.
+/// - [rejected]: o Storage recusa o arquivo de vez (acima do limite do
+///   bucket, tipo não aceito).
+enum PhotoUploadStatus {
+  pending,
+  uploading,
+  uploaded,
+  failed,
+  missing,
+  rejected,
+}
 
 /// Operação registrada na outbox.
 enum OutboxOperation { insert, update, delete }
 
 /// Entidade a que a operação da outbox se refere.
-enum OutboxEntity { store, equipment, maintenanceOrder, photo }
+///
+/// `storeAssignment` (B29) não tem espelho local: a atribuição de técnicos e
+/// lojistas às lojas é gerida só online, mas o envio passa pela fila para
+/// esperar a loja criada offline chegar ao servidor.
+enum OutboxEntity {
+  store,
+  equipment,
+  maintenanceOrder,
+  photo,
+  visit,
+  storeAssignment,
+  checklistItem,
+  signature,
+}
 
 /// Estado do item na fila.
 enum OutboxStatus { pending, processing, failed, done }
