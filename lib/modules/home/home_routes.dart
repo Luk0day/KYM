@@ -15,6 +15,14 @@ abstract final class HomeRoutes {
   static const String visitaCheckOutPath = '/visitas/:id/check-out';
   static const String qrCodesLojaPath = '/qr-codes/:id';
 
+  // Cadastro do gestor (B29), por cima da casca.
+  static const String novaLojaPath = '/gestao/lojas/nova';
+  static const String editarLojaPath = '/gestao/lojas/:id/editar';
+  static const String atribuicoesPath = '/gestao/lojas/:id/atribuicoes';
+  static const String novoEquipamentoPath =
+      '/gestao/lojas/:id/equipamentos/novo';
+  static const String editarEquipamentoPath = '/gestao/equipamentos/:id/editar';
+
   static const String painel = '$root$painelPath';
   static const String lojas = '$root$lojasPath';
   static const String agenda = '$root$agendaPath';
@@ -26,6 +34,14 @@ abstract final class HomeRoutes {
 
   /// Detalhe do equipamento por id. A B32 redireciona o QR para esta rota.
   static String equipamento(String id) => '$root/equipamentos/$id';
+
+  static const String novaLoja = '$root$novaLojaPath';
+  static String editarLoja(String id) => '$root/gestao/lojas/$id/editar';
+  static String atribuicoes(String id) => '$root/gestao/lojas/$id/atribuicoes';
+  static String novoEquipamento(String storeId) =>
+      '$root/gestao/lojas/$storeId/equipamentos/novo';
+  static String editarEquipamento(String id) =>
+      '$root/gestao/equipamentos/$id/editar';
 
   /// QR Codes de uma loja (gestor), por cima da casca.
   static String qrCodesLoja(String id) => '$qrCodes/$id';

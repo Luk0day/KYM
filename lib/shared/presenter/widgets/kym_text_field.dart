@@ -21,8 +21,11 @@ class KymTextField extends StatelessWidget {
     this.validator,
     this.onChanged,
     this.onFieldSubmitted,
-    this.minLines,
+    this.errorText,
+    this.helperText,
     this.maxLines = 1,
+    this.minLines,
+    this.textCapitalization = TextCapitalization.none,
   });
 
   final String label;
@@ -44,9 +47,18 @@ class KymTextField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onFieldSubmitted;
 
-  /// Com mais de uma linha vira área de texto (ex.: descrição da ordem).
-  final int? minLines;
+  /// Erro vindo de fora do `Form` (por exemplo, o código repetido que só o
+  /// caso de uso detecta).
+  final String? errorText;
+
+  /// Dica fixa abaixo do campo.
+  final String? helperText;
+
+  /// Com mais de uma linha vira área de texto (ex.: descrição da ordem);
+  /// `null` deixa o campo crescer com o texto (observações).
   final int? maxLines;
+  final int? minLines;
+  final TextCapitalization textCapitalization;
 
   @override
   Widget build(BuildContext context) {
@@ -64,9 +76,14 @@ class KymTextField extends StatelessWidget {
       validator: validator,
       onChanged: onChanged,
       onFieldSubmitted: onFieldSubmitted,
-      minLines: minLines,
       maxLines: obscureText ? 1 : maxLines,
+      minLines: minLines,
+      textCapitalization: textCapitalization,
       decoration: InputDecoration(
+        errorText: errorText,
+        helperText: helperText,
+        helperMaxLines: 3,
+        errorMaxLines: 3,
         hintText: hideLabel ? null : placeholder,
         // Sem rótulo visual, o nome vem do Semantics abaixo; o placeholder fica
         // fora da acessibilidade para não ser lido duas vezes.

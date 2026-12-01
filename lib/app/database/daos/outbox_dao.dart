@@ -48,12 +48,20 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         ..orderBy(_creationOrder))
       .get();
 
-  /// Itens que ainda não chegaram ao servidor (pendentes, em envio ou falhos).
-  /// O pull (B20) não sobrescreve os registros a que eles se referem.
-  Future<List<OutboxEntry>> listUnsent() => (select(outbox)
-        ..where((o) => o.status.isIn(_unsent.map((s) => s.name)))
-        ..orderBy(_creationOrder))
-      .get();
+  /// Itens que ainda não chegaram ao servidor (pendentes, em envio ou falhos),
+  /// na ordem da fila; com [entity], só os dela. O pull (B20) não sobrescreve
+  /// os registros a que eles se referem, e as atribuições (B29) mostram o que
+  /// foi feito offline e só não subiu ainda.
+  Future<List<OutboxEntry>> listUnsent([OutboxEntity? entity]) =>
+      (select(outbox)
+            ..where((o) {
+              final unsent = o.status.isIn(_unsent.map((s) => s.name));
+              return entity == null
+                  ? unsent
+                  : unsent & o.entity.equalsValue(entity);
+            })
+            ..orderBy(_creationOrder))
+          .get();
 
   /// Itens que podem ser enviados: pendentes e falhos que ainda têm
   /// tentativas, na ordem em que foram criados. A espera entre tentativas é
@@ -191,6 +199,86 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         ),
       );
 
+  /// Apaga os itens [ids]: uma operação nova os substituiu (ex.: o gestor
+  /// refez a atribuição que esgotou as tentativas, B29). Devolve quantos.
+  Future<int> deleteItems(Iterable<int> ids) {
+    final list = ids.toList();
+    if (list.isEmpty) return Future.value(0);
+    return (delete(outbox)..where((o) => o.id.isIn(list))).go();
+  }
+
+  /// Leva [fields] para as operações de [entityId] que ainda não subiram
+  /// (pendentes ou falhas; as em envio ficam como estão), só nas chaves que
+  /// cada uma já tem, e devolve as falhas à fila com as tentativas zeradas.
+  ///
+  /// Corrige o que o servidor recusou: uma loja criada com código repetido
+  /// (23505) falha em toda tentativa com o payload antigo e segura as edições
+  /// seguintes da mesma loja. Editar o código reescreve o insert (B29).
+  /// Devolve quantos itens mudaram.
+  Future<int> rewriteUnsent({
+    required OutboxEntity entity,
+    required String entityId,
+    required Map<String, Object?> fields,
+  }) =>
+      transaction(() async {
+        final rows = await (select(outbox)
+              ..where(
+                (o) =>
+                    o.entity.equalsValue(entity) &
+                    o.entityId.equals(entityId) &
+                    o.status.isIn([
+                      OutboxStatus.pending.name,
+                      OutboxStatus.failed.name,
+                    ]),
+              ))
+            .get();
+        var changed = 0;
+        for (final row in rows) {
+          final Object? decoded;
+          try {
+            decoded = jsonDecode(row.payload);
+          } on FormatException {
+            continue;
+          }
+          if (decoded is! Map<String, dynamic>) continue;
+          final keys = fields.keys.where(decoded.containsKey).toList();
+          final retry = row.status == OutboxStatus.failed;
+          if (keys.isEmpty && !retry) continue;
+          for (final key in keys) {
+            decoded[key] = fields[key];
+          }
+          await (update(outbox)..where((o) => o.id.equals(row.id))).write(
+            OutboxCompanion(
+              payload: Value(jsonEncode(decoded)),
+              status: const Value(OutboxStatus.pending),
+              attempts: retry ? const Value(0) : const Value.absent(),
+              lastError: retry ? const Value(null) : const Value.absent(),
+            ),
+          );
+          changed++;
+        }
+        return changed;
+      });
+
+  /// Se alguma operação de [entityId] que ainda não subiu foi recusada pelo
+  /// servidor com o SQLSTATE [code] (ex.: `23505`, valor repetido).
+  Stream<bool> watchRejection({
+    required OutboxEntity entity,
+    required String entityId,
+    required String code,
+  }) =>
+      (select(outbox)
+            ..where(
+              (o) =>
+                  o.entity.equalsValue(entity) &
+                  o.entityId.equals(entityId) &
+                  o.status.equalsValue(OutboxStatus.failed) &
+                  o.lastError.like('[$code]%'),
+            )
+            ..limit(1))
+          .watch()
+          .map((rows) => rows.isNotEmpty);
+
   /// Apaga os itens concluídos antes de [olderThan] (pela data do último
   /// envio; sem ela, pela de criação). Devolve quantos foram apagados.
   Future<int> purgeDone({required DateTime olderThan}) =>
@@ -255,6 +343,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       OutboxEntity.visit => (db.update(db.visits)
             ..where((t) => t.id.equals(id)))
           .write(VisitsCompanion(syncedAt: Value(at))),
+      // Sem espelho local: não há registro a marcar.
+      OutboxEntity.storeAssignment => Future<int>.value(0),
     };
   }
 

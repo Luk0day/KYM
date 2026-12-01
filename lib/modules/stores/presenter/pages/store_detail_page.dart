@@ -25,6 +25,11 @@ const String storeLoadErrorMessage =
 const String checkInLabel = 'Fazer check-in (ler QR da loja)';
 const String checkOutLabel = 'Fazer check-out';
 
+/// Aviso ao gestor de que a loja não sobe (B29).
+String storeCodeRejectedBanner(String? code) =>
+    'Esta loja não foi enviada: o código${code == null ? '' : ' $code'} já '
+    'é de outra loja no servidor. Toque em Editar loja e troque o código.';
+
 /// Tela 5 (Figma): voltar, nome e endereço, mapa, equipamentos (B27) e o
 /// botão de check-in ou check-out fixo no rodapé (B33).
 class StoreDetailPage extends StatefulWidget {
@@ -40,6 +45,9 @@ class StoreDetailPage extends StatefulWidget {
     this.onCheckOut,
     this.onCheckIn,
     this.visitClock = const VisitClock(),
+    this.onEdit,
+    this.onManageAssignments,
+    this.onAddEquipment,
   });
 
   final String storeId;
@@ -61,6 +69,13 @@ class StoreDetailPage extends StatefulWidget {
 
   /// Diz se o selo mostra só a hora (hoje) ou também a data.
   final VisitClock visitClock;
+
+  /// Ações do gestor (B29). Nulas escondem os botões.
+  final VoidCallback? onEdit;
+  final VoidCallback? onManageAssignments;
+  final VoidCallback? onAddEquipment;
+
+  bool get _canManage => onEdit != null || onManageAssignments != null;
 
   @override
   State<StoreDetailPage> createState() => _StoreDetailPageState();
@@ -93,7 +108,21 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
                   child: KymBackLink(label: 'Lojas', onPressed: widget.onBack),
                 ),
                 if (ready) _Header(store: store),
+                if (ready &&
+                    widget.onEdit != null &&
+                    widget.controller.codeRejected)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: KymBanner(
+                      message: storeCodeRejectedBanner(store.code),
+                    ),
+                  ),
                 Expanded(child: _body(store)),
+                if (ready && widget._canManage)
+                  _ManagerActions(
+                    onEdit: widget.onEdit,
+                    onManageAssignments: widget.onManageAssignments,
+                  ),
                 if (ready && widget.canCheckIn)
                   _VisitFooter(
                     storeId: store.id,
@@ -130,6 +159,7 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
       store: store!,
       equipmentController: widget.equipmentController,
       onEquipmentSelected: widget.onEquipmentSelected,
+      onAddEquipment: widget.onAddEquipment,
     ),
   };
 }
@@ -277,11 +307,13 @@ class _Content extends StatelessWidget {
     required this.store,
     required this.equipmentController,
     required this.onEquipmentSelected,
+    this.onAddEquipment,
   });
 
   final Store store;
   final EquipmentListController equipmentController;
   final ValueChanged<Equipment> onEquipmentSelected;
+  final VoidCallback? onAddEquipment;
 
   @override
   Widget build(BuildContext context) {
@@ -303,7 +335,56 @@ class _Content extends StatelessWidget {
           controller: equipmentController,
           onEquipmentSelected: onEquipmentSelected,
         ),
+        if (onAddEquipment != null) ...[
+          const SizedBox(height: 16),
+          KymButton(
+            label: 'Novo equipamento',
+            variant: KymButtonVariant.secondary,
+            leading: const Icon(Icons.add_rounded, size: 20),
+            onPressed: onAddEquipment,
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// Rodapé do gestor (B29): editar a loja e escolher quem a atende.
+class _ManagerActions extends StatelessWidget {
+  const _ManagerActions({this.onEdit, this.onManageAssignments});
+
+  final VoidCallback? onEdit;
+  final VoidCallback? onManageAssignments;
+
+  @override
+  Widget build(BuildContext context) {
+    final buttons = [
+      if (onEdit != null)
+        KymButton(
+          label: 'Editar loja',
+          variant: KymButtonVariant.soft,
+          leading: const Icon(Icons.edit_outlined, size: 20),
+          onPressed: onEdit,
+        ),
+      if (onManageAssignments != null)
+        KymButton(
+          label: 'Técnicos e lojistas',
+          variant: KymButtonVariant.secondary,
+          leading: const Icon(Icons.group_outlined, size: 20),
+          onPressed: onManageAssignments,
+        ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < buttons.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            buttons[i],
+          ],
+        ],
+      ),
     );
   }
 }

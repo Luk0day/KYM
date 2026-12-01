@@ -19,6 +19,8 @@ import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
+import '../modules/stores/infra/datasources/store_assignment_remote_datasource.dart';
+import '../modules/stores/infra/datasources/store_code_remote_datasource.dart';
 import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
 import '../modules/sync/domain/services/connectivity_monitor.dart';
@@ -60,6 +62,8 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
+    this.storeAssignmentDataSourceFactory,
+    this.storeCodeDataSourceFactory,
     TechnicianDataSource Function()? technicianDataSourceFactory,
     this.visitClock = const VisitClock(),
     this.showGoogleSignIn = true,
@@ -85,6 +89,15 @@ class AppModule extends Module {
 
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Leitura online das atribuições de loja (B29). Nula nos testes e no modo
+  /// fake, que usam as contas de teste.
+  final StoreAssignmentRemoteDataSource Function()?
+      storeAssignmentDataSourceFactory;
+
+  /// Conferência do código de loja no servidor (B29). Nula nos testes e no
+  /// modo fake: o código é conferido só no aparelho.
+  final StoreCodeRemoteDataSource? Function()? storeCodeDataSourceFactory;
 
   /// Lista de técnicos por loja (B44), lida online do Supabase.
   final TechnicianDataSource Function() technicianDataSourceFactory;
@@ -186,7 +199,13 @@ class AppModule extends Module {
       ..module(DashboardModule())
       ..module(HomeModule())
       ..module(EquipmentModule())
-      ..module(StoresModule(syncService: sync))
+      ..module(
+        StoresModule(
+          syncService: sync,
+          assignmentDataSourceFactory: storeAssignmentDataSourceFactory,
+          codeDataSourceFactory: storeCodeDataSourceFactory,
+        ),
+      )
       ..module(QrCodesModule())
       ..module(VisitsModule(clock: visitClock))
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));

@@ -16,11 +16,15 @@ class StoresPage extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onStoreSelected,
+    this.onCreateStore,
     this.syncIndicator,
   });
 
   final StoresController controller;
   final ValueChanged<StoreSummary> onStoreSelected;
+
+  /// Só o gestor cadastra lojas (B29); nulo esconde o botão.
+  final VoidCallback? onCreateStore;
 
   /// Indicador global de sincronização (B21), no topo à direita.
   final Widget? syncIndicator;
@@ -64,7 +68,17 @@ class _StoresPageState extends State<StoresPage> {
 
   @override
   Widget build(BuildContext context) {
+    final onCreate = widget.onCreateStore;
     return Scaffold(
+      floatingActionButton: onCreate == null
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: onCreate,
+              backgroundColor: AppColors.primary,
+              foregroundColor: AppColors.onPrimary,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Nova loja', style: AppTextStyles.button),
+            ),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: _controller,
@@ -199,7 +213,13 @@ class _StoresPageState extends State<StoresPage> {
     } else {
       child = ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        // Espaço para o botão "Nova loja" não cobrir o último cartão.
+        padding: EdgeInsets.fromLTRB(
+          20,
+          12,
+          20,
+          widget.onCreateStore == null ? 24 : 96,
+        ),
         itemCount: result.items.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
