@@ -7,4 +7,8 @@ class ClearLocalData {
   final LocalDataCleaner _cleaner;
 
   Future<void> call() => _cleaner.clearAll();
+
+  /// A limpeza de um logout anterior não terminou: refaz antes de alguém
+  /// entrar, para o próximo usuário não ver os dados do anterior.
+  Future<void> resumePending() => _cleaner.clearIfPending();
 }

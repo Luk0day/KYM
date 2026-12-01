@@ -44,6 +44,7 @@ class SyncGatewayImpl implements SyncGateway {
     return UnsentOperations(
       own: queue.own + files.own,
       others: queue.others + files.others,
+      refused: queue.refused + files.refused,
     );
   }
 

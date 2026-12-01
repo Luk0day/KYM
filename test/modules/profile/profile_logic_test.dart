@@ -54,11 +54,16 @@ class _Cleaner implements LocalDataCleaner {
   int calls = 0;
   Object? error;
 
+  int pendingChecks = 0;
+
   @override
   Future<void> clearAll() async {
     calls++;
     if (error case final e?) throw e;
   }
+
+  @override
+  Future<void> clearIfPending() async => pendingChecks++;
 }
 
 class _Settings implements NotificationSettings {
@@ -193,20 +198,30 @@ void main() {
     test('apaga todas as tabelas e os arquivos das fotos', () async {
       await DriftLocalDataCleaner(db, disk).clearAll();
 
-      expect(disk.deleted, ['/f/p1.jpg', '/f/orfa.jpg']);
+      expect(disk.deleted, unorderedEquals(['/f/p1.jpg', '/f/orfa.jpg']));
       expect(disk.files, isEmpty);
-      for (final TableInfo<Table, dynamic> table in [
-        db.stores,
-        db.equipments,
-        db.maintenanceOrders,
-        db.photos,
-        db.outbox,
-        db.syncState,
-        db.syncConflicts,
-        db.orphanFiles,
-      ]) {
+      // Todas as tabelas do banco: uma tabela nova entra sem ninguém lembrar
+      // de vir aqui.
+      for (final table in db.allTables) {
         expect(await rows(table), 0, reason: table.actualTableName);
       }
+    });
+
+    test('limpeza fica marcada até terminar e é refeita se ficou pendente',
+        () async {
+      final markers = InMemoryKeyValueStore();
+      final cleaner = DriftLocalDataCleaner(db, disk, markers: markers);
+
+      // Sem pendência, não faz nada.
+      await cleaner.clearIfPending();
+      expect(await rows(db.stores), 1);
+
+      // Uma limpeza anterior não terminou (app encerrado no meio).
+      await markers.write(StorageKeys.localDataCleanupPending, 'true');
+      await cleaner.clearIfPending();
+
+      expect(await rows(db.stores), 0);
+      expect(await markers.read(StorageKeys.localDataCleanupPending), isNull);
     });
 
     test('arquivo que não apaga não impede a limpeza do banco', () async {
@@ -288,6 +303,10 @@ void main() {
       expect(await db.select(db.outbox).get(), isEmpty);
       expect(await db.select(db.syncState).get(), isEmpty);
       expect(service.isPaused, isFalse);
+      // Quem entrar depois não vê o último envio nem a rodada pausada do
+      // anterior.
+      expect(service.progress.last, isNull);
+      expect(service.progress.lastSuccessAt, isNull);
     });
 
     test('baixada em andamento termina antes da limpeza e nada sobrevive',
@@ -338,13 +357,23 @@ void main() {
       expect(session.isAuthenticated, isFalse);
     });
 
-    test('erro na limpeza não impede a saída', () async {
+    test('erro na limpeza tenta de novo e não impede a saída', () async {
       final cleaner = _Cleaner()..error = StateError('banco');
       final session = _session(clear: ClearLocalData(cleaner));
 
       await session.signOut();
 
+      expect(cleaner.calls, 2);
       expect(session.isAuthenticated, isFalse);
+    });
+
+    test('ao abrir o app, refaz a limpeza que ficou pendente', () async {
+      final cleaner = _Cleaner();
+      final session = _session(clear: ClearLocalData(cleaner));
+
+      await session.restore();
+
+      expect(cleaner.pendingChecks, 1);
     });
   });
 
@@ -410,17 +439,42 @@ void main() {
       addTearDown(gateway.close);
 
       expect(
-        await CountUnsentOperations(gateway)(),
+        await CountUnsentOperations(gateway, FakeDraftFlusher())(),
         const UnsentOperations(own: 2),
       );
-      expect(await SyncBeforeSignOut(gateway)(), const UnsentOperations());
+      expect(
+        await SyncBeforeSignOut(gateway, FakeDraftFlusher())(),
+        const UnsentOperations(),
+      );
+      // "Sincronizar e sair" também faz a baixada completa.
+      expect(gateway.fullSyncCalls, 1);
       await SyncNow(gateway)();
+      expect(gateway.fullSyncCalls, 2);
+    });
+
+    test('contar e sincronizar e sair levam os rascunhos à fila antes',
+        () async {
+      final gateway = FakeSyncGateway(pending: 1)..pendingAfterSync = 0;
+      addTearDown(gateway.close);
+      final drafts = FakeDraftFlusher();
+
+      await CountUnsentOperations(gateway, drafts)();
+      expect(drafts.calls, 1);
+
+      await SyncBeforeSignOut(gateway, drafts)();
+      expect(drafts.calls, 2);
+      // O que esgotou as tentativas (ou espera o intervalo) vai junto, como
+      // no "Tentar de novo".
+      expect(gateway.retryCalls, 1);
       expect(gateway.fullSyncCalls, 1);
     });
 
     test('modo fake: nada pendente e nada a fazer', () async {
       const gateway = UnavailableSyncGateway();
-      expect(await CountUnsentOperations(gateway)(), const UnsentOperations());
+      expect(
+        await CountUnsentOperations(gateway, FakeDraftFlusher())(),
+        const UnsentOperations(),
+      );
       expect(await gateway.watchFailedCount().first, 0);
       expect(await gateway.watchConflicts().first, isEmpty);
       expect((await gateway.watchActivity().first).running, isFalse);
@@ -458,8 +512,8 @@ void main() {
         ),
         GetNotificationsEnabled(settings),
         SetNotificationsEnabled(settings),
-        CountUnsentOperations(gateway),
-        SyncBeforeSignOut(gateway),
+        CountUnsentOperations(gateway, FakeDraftFlusher()),
+        SyncBeforeSignOut(gateway, FakeDraftFlusher()),
         SyncNow(gateway),
         version ?? _Version(),
       );
@@ -728,8 +782,8 @@ void main() {
         _session(clear: ClearLocalData(cleaner)),
         GetNotificationsEnabled(settings),
         SetNotificationsEnabled(settings),
-        CountUnsentOperations(_BrokenGateway()),
-        SyncBeforeSignOut(gateway),
+        CountUnsentOperations(_BrokenGateway(), FakeDraftFlusher()),
+        SyncBeforeSignOut(gateway, FakeDraftFlusher()),
         SyncNow(gateway),
         _Version(),
       );

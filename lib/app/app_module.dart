@@ -15,10 +15,19 @@ import '../modules/home/home_routes.dart';
 import '../modules/orders/domain/repositories/order_repository.dart';
 import '../modules/orders/domain/usecases/duplicate_preventive.dart';
 import '../modules/orders/domain/usecases/schedule_preventive.dart';
+import '../modules/orders/infra/repositories/maintenance_record_repository_impl.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
+import '../modules/orders/infra/services/maintenance_draft_flusher.dart';
 import '../modules/orders/orders_module.dart';
 import '../modules/photos/domain/services/photo_capture_service.dart';
 import '../modules/photos/photos_module.dart';
+import '../modules/profile/domain/services/app_version_provider.dart';
+import '../modules/profile/domain/services/notification_settings.dart';
+import '../modules/profile/domain/usecases/notification_preference.dart';
+import '../modules/profile/domain/usecases/prepare_sign_out.dart';
+import '../modules/profile/domain/usecases/sync_now.dart';
+import '../modules/profile/external/package_info_version_provider.dart';
+import '../modules/profile/infra/services/key_value_notification_settings.dart';
 import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
@@ -28,6 +37,7 @@ import '../modules/stores/infra/datasources/store_code_remote_datasource.dart';
 import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
 import '../modules/sync/domain/services/connectivity_monitor.dart';
+import '../modules/sync/domain/services/draft_flusher.dart';
 import '../modules/sync/domain/services/sync_gateway.dart';
 import '../modules/sync/domain/usecases/dismiss_sync_conflicts.dart';
 import '../modules/sync/domain/usecases/retry_sync.dart';
@@ -36,13 +46,6 @@ import '../modules/sync/domain/usecases/watch_sync_status.dart';
 import '../modules/sync/external/connectivity_plus_monitor.dart';
 import '../modules/sync/infra/services/sync_gateway_impl.dart';
 import '../modules/sync/infra/services/unavailable_sync_gateway.dart';
-import '../modules/profile/domain/services/app_version_provider.dart';
-import '../modules/profile/domain/services/notification_settings.dart';
-import '../modules/profile/domain/usecases/notification_preference.dart';
-import '../modules/profile/domain/usecases/prepare_sign_out.dart';
-import '../modules/profile/domain/usecases/sync_now.dart';
-import '../modules/profile/external/package_info_version_provider.dart';
-import '../modules/profile/infra/services/key_value_notification_settings.dart';
 import '../modules/sync/presenter/controllers/sync_status_controller.dart';
 import '../modules/technicians/domain/repositories/technician_repository.dart';
 import '../modules/technicians/domain/usecases/list_store_technicians.dart';
@@ -214,6 +217,11 @@ class AppModule extends Module {
       ..addInstance<AppVersionProvider>(appVersionProvider)
       ..addLazySingleton<GetNotificationsEnabled>(GetNotificationsEnabled.new)
       ..addLazySingleton<SetNotificationsEnabled>(SetNotificationsEnabled.new)
+      // Rascunho do registro de manutenção (B36) entra na fila antes de contar.
+      ..addLazySingleton<DraftFlusher>(
+        (AppDatabase db) =>
+            MaintenanceDraftFlusher(MaintenanceRecordRepositoryImpl(db)),
+      )
       ..addLazySingleton<CountUnsentOperations>(CountUnsentOperations.new)
       ..addLazySingleton<SyncBeforeSignOut>(SyncBeforeSignOut.new)
       ..addLazySingleton<SyncNow>(SyncNow.new)
@@ -250,6 +258,7 @@ class AppModule extends Module {
                     inject<AppDatabase>(),
                     const IoLocalFileStore(),
                     sync: inject<SyncService>(),
+                    markers: preferencesStoreFactory(),
                   ),
         ),
       )

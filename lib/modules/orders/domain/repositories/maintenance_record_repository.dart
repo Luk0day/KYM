@@ -40,4 +40,11 @@ abstract class MaintenanceRecordRepository {
   /// Enfileira uma operação por item alterado e uma para as observações, se
   /// mudaram. Devolve quantas operações foram enfileiradas.
   Future<int> submitDraft(String orderId, {required String actorId});
+
+  /// Leva à outbox os rascunhos de todas as ordens (itens marcados e
+  /// observações ainda só no banco), em nome do técnico atribuído a cada uma:
+  /// só ele edita o registro. Usado antes de sair da conta (B16), quando o
+  /// registro pode ter ficado aberto (app encerrado pelo sistema). Devolve
+  /// quantas operações foram enfileiradas.
+  Future<int> submitAllDrafts();
 }

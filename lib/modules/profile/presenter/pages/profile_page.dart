@@ -23,7 +23,6 @@ class ProfilePage extends StatefulWidget {
     required this.controller,
     required this.syncStatus,
     required this.syncIndicator,
-    required this.onSignedOut,
     this.clock = DateTime.now,
   });
 
@@ -34,9 +33,6 @@ class ProfilePage extends StatefulWidget {
 
   /// O selo de sincronização, no topo como nas outras abas.
   final Widget syncIndicator;
-
-  /// Depois de sair: a tela de login.
-  final VoidCallback onSignedOut;
 
   /// Para o "último envio".
   final DateTime Function() clock;
@@ -87,8 +83,9 @@ class _ProfilePageState extends State<ProfilePage> {
           }
       }
     }
-    // SignOutBusy: outra ação em andamento, nada a fazer.
-    if (outcome is SignedOut && mounted) widget.onSignedOut();
+    // SignedOut: a casca vê a sessão acabar e vai para o login, mesmo que a
+    // pessoa tenha trocado de aba no meio. SignOutBusy: outra ação em
+    // andamento, nada a fazer.
   }
 
   @override

@@ -196,9 +196,11 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
   /// usuário, que só ele pode enviar. Sem [userId], tudo é `own`.
   ///
   /// Foto sem dono (`createdBy` nulo) conta como `own` porque é do usuário
-  /// atual que a baixada a deixa ao preencher o dono. Até lá o envio dos
-  /// arquivos não a sobe: [listUploadable] exige `createdBy == userId`.
-  Future<({int own, int others})> countPendingUploadsByOwner(
+  /// atual que a baixada completa a deixa ao preencher o dono. Até lá o envio
+  /// dos arquivos não a sobe ([listUploadable] exige `createdBy == userId`),
+  /// então ela entra também em `refused`, com as que o servidor recusou: não
+  /// é questão de conexão.
+  Future<({int own, int others, int refused})> countPendingUploadsByOwner(
     String? userId,
   ) async {
     final count = photos.id.count();
@@ -215,11 +217,16 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
           ))
         .map((row) => row.read(count) ?? 0)
         .getSingle();
-    // Uma transação só, para as duas contagens verem o mesmo banco.
+    // Uma transação só, para as contagens verem o mesmo banco.
     return transaction(() async {
       final others = await countWhere(isOthers);
       final all = await countWhere(const Constant<bool>(true));
-      return (own: all - others, others: others);
+      final refused = await countWhere(
+        isOthers.not() &
+            (photos.uploadStatus.equalsValue(PhotoUploadStatus.failed) |
+                photos.createdBy.isNull()),
+      );
+      return (own: all - others, others: others, refused: refused);
     });
   }
 

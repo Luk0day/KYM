@@ -28,8 +28,19 @@ class SessionController extends ChangeNotifier {
   AuthenticatedUser? get user => _user;
   bool get isAuthenticated => _user != null;
 
-  /// Qualquer falha vira "sem sessão".
+  /// Qualquer falha vira "sem sessão". Antes, refaz a limpeza de um logout
+  /// que não terminou.
   Future<void> restore() async {
+    try {
+      await _clearLocalData?.resumePending();
+    } catch (error, stack) {
+      developer.log(
+        'falha ao refazer a limpeza dos dados locais',
+        name: 'kym.auth',
+        error: error,
+        stackTrace: stack,
+      );
+    }
     try {
       _user = await _getCurrentUser();
     } catch (_) {
@@ -52,16 +63,21 @@ class SessionController extends ChangeNotifier {
       // Mesmo que falhe no servidor, a sessão local é encerrada.
     }
     // Depois do signOut: a limpeza pausa a sincronização e espera a rodada em
-    // andamento terminar antes de apagar o banco.
-    try {
-      await _clearLocalData?.call();
-    } catch (error, stack) {
-      developer.log(
-        'falha ao limpar os dados locais',
-        name: 'kym.auth',
-        error: error,
-        stackTrace: stack,
-      );
+    // andamento terminar antes de apagar o banco. Se falhar, tenta de novo;
+    // se ainda falhar, fica marcada e é refeita na próxima abertura do app
+    // ([restore]).
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await _clearLocalData?.call();
+        break;
+      } catch (error, stack) {
+        developer.log(
+          'falha ao limpar os dados locais (tentativa $attempt)',
+          name: 'kym.auth',
+          error: error,
+          stackTrace: stack,
+        );
+      }
     }
     _user = null;
     notifyListeners();

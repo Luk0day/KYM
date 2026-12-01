@@ -1,74 +1,84 @@
 import 'dart:developer' as developer;
 
-import 'package:drift/drift.dart';
-
 import '../../modules/auth/domain/services/local_data_cleaner.dart';
+import '../storage/key_value_store.dart';
+import '../storage/storage_keys.dart';
 import '../sync/infra/file_stores.dart';
 import '../sync/sync_service.dart';
 import 'app_database.dart';
 
-/// Apaga todas as tabelas do Drift e os arquivos locais das fotos (as das
-/// linhas e as da lista de órfãos).
+/// Apaga todas as tabelas do Drift e os arquivos locais do usuário que saiu
+/// (fotos e o que mais os triggers registrarem como órfão, como as
+/// assinaturas).
 ///
 /// Primeiro pausa a sincronização e espera a rodada em andamento: sem isso
 /// ela continuaria gravando no banco depois da limpeza, com dados do usuário
-/// que saiu. Os arquivos vão antes das linhas: depois que elas somem, ninguém
-/// mais sabe onde eles estão. Um arquivo que não puder ser apagado não impede
-/// a limpeza do banco (o dado sensível é o que o app mostra). No fim a
-/// sincronização volta a poder rodar, para o próximo usuário.
+/// que saiu. No fim a sincronização volta a poder rodar, sem o progresso do
+/// anterior, para o próximo usuário.
+///
+/// Com [markers], a limpeza fica marcada como pendente até terminar: se
+/// falhar (ou o app for encerrado no meio), [clearIfPending] a refaz na
+/// próxima abertura, antes de alguém entrar.
 class DriftLocalDataCleaner implements LocalDataCleaner {
-  DriftLocalDataCleaner(this._db, this._files, {this._sync});
+  DriftLocalDataCleaner(this._db, this._files, {this._sync, this._markers});
 
   final AppDatabase _db;
   final LocalFileStore _files;
   final SyncService? _sync;
+  final KeyValueStore? _markers;
 
   @override
   Future<void> clearAll() async {
+    await _markers?.write(StorageKeys.localDataCleanupPending, 'true');
     await _sync?.pause();
     try {
-      await _clear();
+      final paths = await _clearTables();
+      // Só depois do commit: se a transação falhasse, as linhas ficariam
+      // apontando para arquivos que não existem mais.
+      for (final path in paths) {
+        await _deleteFile(path);
+      }
+      _sync?.resetProgress();
     } finally {
       _sync?.resume();
     }
+    await _markers?.delete(StorageKeys.localDataCleanupPending);
   }
+
+  @override
+  Future<void> clearIfPending() async {
+    final pending = await _markers?.read(StorageKeys.localDataCleanupPending);
+    if (pending != null) await clearAll();
+  }
+
+  /// Apaga as linhas e devolve os caminhos dos arquivos locais que elas
+  /// deixaram.
+  ///
+  /// Percorre todas as tabelas do banco, então uma tabela nova não fica com
+  /// dados do usuário anterior. A ordem é a inversa da declaração (filhas
+  /// antes das mães; o cascade faria o mesmo). `orphan_files` vai por último:
+  /// apagar fotos e assinaturas dispara os triggers que registram os
+  /// arquivos delas ali, e é dali que saem os caminhos.
+  Future<List<String>> _clearTables() => _db.transaction(() async {
+    final orphans = _db.orphanFiles;
+    for (final table in _db.allTables.toList().reversed) {
+      if (table.actualTableName == orphans.actualTableName) continue;
+      await _db.delete(table).go();
+    }
+    final paths = [
+      for (final row in await _db.select(orphans).get()) row.path,
+    ];
+    await _db.delete(orphans).go();
+    return paths;
+  });
 
   Future<void> _deleteFile(String path) async {
     try {
       await _files.delete(path);
     } catch (e) {
+      // Um arquivo que não puder ser apagado não desfaz a limpeza do banco
+      // (o dado sensível é o que o app mostra).
       developer.log('falha ao apagar $path', name: 'kym.auth', error: e);
     }
-  }
-
-  Future<void> _clear() async {
-    final photos = await _db.select(_db.photos).get();
-    for (final photo in photos) {
-      final path = photo.localPath;
-      if (path == null) continue;
-      await _deleteFile(path);
-    }
-    for (final orphan in await _db.photosDao.listOrphanFiles()) {
-      await _deleteFile(orphan.path);
-    }
-
-    await _db.transaction(() async {
-      // Filhas antes das mães; o cascade faria o mesmo, mas assim não depende
-      // das chaves estrangeiras estarem ligadas.
-      for (final TableInfo<Table, dynamic> table in [
-        _db.outbox,
-        _db.syncConflicts,
-        _db.syncState,
-        _db.photos,
-        _db.maintenanceOrders,
-        _db.equipments,
-        _db.stores,
-        // Por último: apagar fotos e ordens (por cascata) dispara o trigger que
-        // registra os arquivos delas como órfãos.
-        _db.orphanFiles,
-      ]) {
-        await _db.delete(table).go();
-      }
-    });
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:kym/modules/sync/domain/services/draft_flusher.dart';
 import 'package:kym/modules/sync/domain/entities/sync_activity.dart';
 import 'package:kym/modules/sync/domain/entities/sync_conflict_notice.dart';
 import 'package:kym/modules/sync/domain/entities/unsent_operations.dart';
@@ -150,4 +151,12 @@ class FakeSyncGateway implements SyncGateway {
     await _activityChanges.close();
     await _conflictChanges.close();
   }
+}
+
+/// Rascunhos levados à fila antes de contar o que falta enviar (B16).
+class FakeDraftFlusher implements DraftFlusher {
+  int calls = 0;
+
+  @override
+  Future<void> flush() async => calls++;
 }

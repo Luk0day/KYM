@@ -67,14 +67,17 @@ void main() {
 
       final count = await db.outboxDao.countUnsentByOwner('u1');
 
-      expect(count, (own: 2, others: 1));
+      expect(count, (own: 2, others: 1, refused: 0));
     });
 
     test('item sem dono conta como do usuário atual', () async {
       await enqueue('a', null);
       await enqueue('b', 'u2');
 
-      expect(await db.outboxDao.countUnsentByOwner('u1'), (own: 1, others: 1));
+      expect(
+        await db.outboxDao.countUnsentByOwner('u1'),
+        (own: 1, others: 1, refused: 0),
+      );
     });
 
     test('sem sessão, tudo é próprio', () async {
@@ -82,7 +85,10 @@ void main() {
       await enqueue('b', 'u2');
       await enqueue('c', null);
 
-      expect(await db.outboxDao.countUnsentByOwner(null), (own: 3, others: 0));
+      expect(
+        await db.outboxDao.countUnsentByOwner(null),
+        (own: 3, others: 0, refused: 0),
+      );
     });
 
     test(
@@ -96,13 +102,26 @@ void main() {
 
         final count = await db.outboxDao.countUnsentByOwner('u1');
 
-        expect(count, (own: 1, others: 1));
+        expect(count, (own: 1, others: 1, refused: 0));
         expect(
           count.own + count.others,
           await db.outboxDao.watchPendingCount().first,
         );
       },
     );
+
+    test('recusados pelo servidor contam à parte, só os próprios', () async {
+      final mine = await enqueue('a', 'u1');
+      await enqueue('b', 'u1');
+      final theirs = await enqueue('c', 'u2');
+      await db.outboxDao.markFailed(mine, '[42501] RLS');
+      await db.outboxDao.markFailed(theirs, '[42501] RLS');
+
+      expect(
+        await db.outboxDao.countUnsentByOwner('u1'),
+        (own: 2, others: 1, refused: 1),
+      );
+    });
   });
 
   group('arquivos das fotos por dono', () {
@@ -115,7 +134,8 @@ void main() {
 
         final count = await db.photosDao.countPendingUploadsByOwner('u1');
 
-        expect(count, (own: 2, others: 1));
+        // A sem dono não sobe pelo envio dos arquivos: conta como recusada.
+        expect(count, (own: 2, others: 1, refused: 1));
         expect(
           count.own + count.others,
           await db.photosDao.watchPendingUploadCount().first,
@@ -129,6 +149,18 @@ void main() {
       expect(await db.photosDao.countPendingUploadsByOwner(null), (
         own: 1,
         others: 0,
+        refused: 0,
+      ));
+    });
+
+    test('arquivo próprio recusado conta à parte', () async {
+      await photo('p1', createdBy: 'u1', status: PhotoUploadStatus.failed);
+      await photo('p2', createdBy: 'u1');
+
+      expect(await db.photosDao.countPendingUploadsByOwner('u1'), (
+        own: 2,
+        others: 0,
+        refused: 1,
       ));
     });
 
@@ -144,6 +176,7 @@ void main() {
         expect(await db.photosDao.countPendingUploadsByOwner('u1'), (
           own: 0,
           others: 1,
+          refused: 0,
         ));
       },
     );
@@ -161,8 +194,12 @@ void main() {
       expect(await db.photosDao.countPendingUploadsByOwner('u1'), (
         own: 0,
         others: 0,
+        refused: 0,
       ));
-      expect(await db.outboxDao.countUnsentByOwner('u1'), (own: 0, others: 1));
+      expect(
+        await db.outboxDao.countUnsentByOwner('u1'),
+        (own: 0, others: 1, refused: 0),
+      );
     });
   });
 }

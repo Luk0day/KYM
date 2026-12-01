@@ -205,6 +205,12 @@ class SyncService {
   /// item na fila) dispara.
   void resume() => _paused = false;
 
+  /// Esquece a última rodada e o último envio bem-sucedido. Chamado pela
+  /// limpeza do logout (B16), com o serviço pausado: o serviço é um só no app,
+  /// e quem entra depois não pode ver o "último envio" do anterior, nem a
+  /// rodada interrompida pela pausa como se estivesse sem conexão.
+  void resetProgress() => _setProgress(const SyncProgress());
+
   SyncProgress get progress => _progress;
 
   /// O estado atual e cada mudança dele: rodada começando ou terminando.

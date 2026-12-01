@@ -34,6 +34,33 @@ class _Version implements AppVersionProvider {
 }
 
 void main() {
+  group('mensagem depois de sincronizar e sair', () {
+    test('só esperando conexão fala de conexão', () {
+      expect(
+        stillPendingMessage(const UnsentOperations(own: 2)),
+        'Ainda falta enviar 2 operações. Confira a conexão e tente de novo.',
+      );
+    });
+
+    test('só recusadas não fala de conexão', () {
+      final text = stillPendingMessage(
+        const UnsentOperations(own: 1, refused: 1),
+      );
+      expect(text, contains('O servidor recusou 1 operação'));
+      expect(text, contains('ela será perdida'));
+      expect(text, isNot(contains('conexão')));
+    });
+
+    test('recusadas e esperando conexão aparecem separadas', () {
+      expect(
+        stillPendingMessage(const UnsentOperations(own: 3, refused: 2)),
+        'O servidor recusou 2 operações, e 1 operação ainda espera conexão. '
+        'Confira a conexão e tente de novo.',
+      );
+    });
+  });
+
+
   late FakeConnectivityMonitor monitor;
   late FakeSyncGateway gateway;
   late InMemoryKeyValueStore prefs;
@@ -56,7 +83,13 @@ void main() {
     final repository = AuthRepositoryImpl(
       FakeAuthDataSource(latency: Duration.zero),
     );
-    return SessionController(GetCurrentUser(repository), SignOut(repository))
+    final controller =
+        SessionController(GetCurrentUser(repository), SignOut(repository));
+    // Sair encerra a sessão; quem navega para o login é a casca.
+    controller.addListener(() {
+      if (controller.user == null) signedOut++;
+    });
+    return controller
       ..start(
         AuthenticatedUser(
           id: 'u1',
@@ -79,12 +112,13 @@ void main() {
     addTearDown(tester.view.reset);
 
     final settings = KeyValueNotificationSettings(prefs);
+    final sessionController = session(role);
     final controller = ProfileController(
-      session(role),
+      sessionController,
       GetNotificationsEnabled(settings),
       SetNotificationsEnabled(settings),
-      CountUnsentOperations(gateway),
-      SyncBeforeSignOut(gateway),
+      CountUnsentOperations(gateway, FakeDraftFlusher()),
+      SyncBeforeSignOut(gateway, FakeDraftFlusher()),
       SyncNow(gateway),
       _Version(),
     );
@@ -102,13 +136,18 @@ void main() {
         home: MediaQuery.withClampedTextScaling(
           minScaleFactor: textScale,
           maxScaleFactor: textScale,
-          child: ProfilePage(
-            controller: controller,
-            syncStatus: status,
-            syncIndicator: syncIndicator ??
-                SyncStatusBadge(controller: status, clock: () => now),
-            onSignedOut: () => signedOut++,
-            clock: () => now,
+          // Como a casca: sem sessão, a tela de perfil dá lugar ao login.
+          child: ListenableBuilder(
+            listenable: sessionController,
+            builder: (context, _) => sessionController.user == null
+                ? const Scaffold(body: Text('login'))
+                : ProfilePage(
+                    controller: controller,
+                    syncStatus: status,
+                    syncIndicator: syncIndicator ??
+                        SyncStatusBadge(controller: status, clock: () => now),
+                    clock: () => now,
+                  ),
           ),
         ),
       ),

@@ -576,7 +576,6 @@ class HomeModule extends Module {
               controller: context.read<ProfileController>(),
               syncStatus: inject<SyncStatusController>(),
               syncIndicator: _syncBadge(),
-              onSignedOut: () => context.navigate(AuthRoutes.login),
             ),
           ),
       );

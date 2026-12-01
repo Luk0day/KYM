@@ -33,10 +33,30 @@ String othersWarning(int others) {
 }
 
 /// Depois de "Sincronizar e sair" sem conseguir zerar as próprias operações.
-String stillPendingMessage(UnsentOperations? unsent) => unsent == null
-    ? 'Ainda há operações pendentes. Confira a conexão e tente de novo.'
-    : 'Ainda falta enviar ${_operations(unsent.own)}. Confira a conexão e '
+/// O que o servidor recusou não é questão de conexão: tentar de novo não
+/// resolve, e sair as perde.
+String stillPendingMessage(UnsentOperations? unsent) {
+  if (unsent == null) {
+    return 'Ainda há operações pendentes. Confira a conexão e tente de novo.';
+  }
+  final refused = unsent.refused;
+  final waiting = unsent.waiting;
+  if (refused == 0) {
+    return 'Ainda falta enviar ${_operations(waiting)}. Confira a conexão e '
         'tente de novo.';
+  }
+  final one = refused == 1;
+  final refusedText = one
+      ? 'O servidor recusou 1 operação'
+      : 'O servidor recusou $refused operações';
+  if (waiting == 0) {
+    return '$refusedText. Tentar de novo não resolve: ao sair, '
+        '${one ? 'ela será perdida' : 'elas serão perdidas'}.';
+  }
+  return '$refusedText, e ${_operations(waiting)} '
+      '${waiting == 1 ? 'ainda espera' : 'ainda esperam'} conexão. Confira a '
+      'conexão e tente de novo.';
+}
 
 /// Pergunta o que fazer quando há operações não enviadas (B16). Sincronizar
 /// só é oferecido se resolver algo: há operações próprias, ou não se sabe.

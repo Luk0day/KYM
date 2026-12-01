@@ -214,12 +214,16 @@ class ProfileController extends ChangeNotifier {
     }
   }
 
+  /// Deu certo: o estado fica em "saindo" até a navegação tirar a tela, para
+  /// ela não redesenhar sem usuário (avatar "?") por um quadro. Só o erro
+  /// devolve o botão.
   Future<void> _signOut() async {
     _setSigningOut(true);
     try {
       await _session.signOut();
-    } finally {
+    } catch (_) {
       _setSigningOut(false);
+      rethrow;
     }
   }
 
