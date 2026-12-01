@@ -247,6 +247,7 @@ void main() {
     expect(notice(OutboxEntity.store).subject, ConflictSubject.store);
     expect(notice(OutboxEntity.equipment).subject, ConflictSubject.equipment);
     expect(notice(OutboxEntity.photo).subject, ConflictSubject.photo);
+    expect(notice(OutboxEntity.visit).subject, ConflictSubject.visit);
     expect(
       notice(OutboxEntity.storeAssignment).subject,
       ConflictSubject.store,

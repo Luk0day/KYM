@@ -1,5 +1,5 @@
 /// Que tipo de registro teve a alteração local descartada.
-enum ConflictSubject { order, store, equipment, photo }
+enum ConflictSubject { order, store, equipment, photo, visit }
 
 /// Aviso de uma alteração local descartada porque outra pessoa mudou o
 /// registro antes (B22). Fica no indicador até o usuário tocar em "Entendi".

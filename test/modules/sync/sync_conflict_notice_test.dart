@@ -121,6 +121,11 @@ void main() {
         notice(1, subject: ConflictSubject.photo, label: null).message,
         startsWith('A foto foi alterada'),
       );
+      expect(
+        notice(1, subject: ConflictSubject.visit, label: 'Loja Centro')
+            .message,
+        startsWith('A visita em Loja Centro foi alterada'),
+      );
     });
   });
 

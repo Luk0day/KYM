@@ -89,6 +89,10 @@ class SyncConflictsDao extends DatabaseAccessor<AppDatabase>
         return _labelFor(OutboxEntity.maintenanceOrder, signature.orderId);
       case OutboxEntity.photo:
         return null;
+      case OutboxEntity.visit:
+        final visit = await db.visitsDao.findById(id);
+        if (visit == null) return null;
+        return (await db.storesDao.findById(visit.storeId))?.name;
     }
   }
 }

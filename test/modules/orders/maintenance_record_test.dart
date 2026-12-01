@@ -572,6 +572,8 @@ void main() {
     await v6.customStatement(
       'ALTER TABLE maintenance_orders DROP COLUMN notes_pending_push',
     );
+    // Da v8 (B33); um banco na v6 não a tem.
+    await v6.customStatement('DROP TABLE visits');
     await v6.customStatement('PRAGMA user_version = 6');
     await v6.close();
 

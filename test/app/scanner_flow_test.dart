@@ -12,6 +12,7 @@ import 'package:kym/modules/scanner/domain/entities/qr_resolution.dart';
 import 'package:kym/modules/scanner/presenter/pages/scanner_page.dart';
 import 'package:kym/modules/scanner/presenter/utils/qr_rejection_message.dart';
 import 'package:kym/modules/stores/presenter/pages/store_detail_page.dart';
+import 'package:kym/modules/visits/presenter/pages/store_visit_page.dart';
 import 'package:kym/shared/presenter/widgets/kym_back_link.dart';
 
 /// Tokens do [FakeDataSeeder]: Loja Shopping (sem mapa, que não roda em teste)
@@ -97,7 +98,7 @@ void main() {
     await _closeApp(tester);
   });
 
-  testWidgets('técnico lê o QR da loja e abre os detalhes dela', (
+  testWidgets('técnico lê o QR da loja e cai no check-in (B33)', (
     tester,
   ) async {
     await _openScanner(tester, 'tecnico@kym.test');
@@ -105,8 +106,8 @@ void main() {
     await _read(tester, _storeQr);
 
     expect(find.byType(ScannerPage), findsNothing);
-    expect(find.byType(StoreDetailPage), findsOneWidget);
-    expect(find.text('Loja Shopping'), findsWidgets);
+    expect(find.byType(StoreVisitPage), findsOneWidget);
+    expect(find.textContaining('Check-in na Loja Shopping'), findsOneWidget);
     await _closeApp(tester);
   });
 
@@ -117,6 +118,7 @@ void main() {
 
     expect(find.byType(ScannerPage), findsOneWidget);
     expect(find.byType(StoreDetailPage), findsNothing);
+    expect(find.byType(StoreVisitPage), findsNothing);
     expect(
       find.text(qrRejectionMessage(QrRejection.storeQrNotAllowed)),
       findsOneWidget,

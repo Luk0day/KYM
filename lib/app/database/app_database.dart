@@ -10,6 +10,7 @@ import 'daos/pull_dao.dart';
 import 'daos/signatures_dao.dart';
 import 'daos/stores_dao.dart';
 import 'daos/sync_conflicts_dao.dart';
+import 'daos/visits_dao.dart';
 import 'enums.dart';
 import 'tables.dart';
 
@@ -23,6 +24,7 @@ part 'app_database.g.dart';
     Equipments,
     MaintenanceOrders,
     Photos,
+    Visits,
     Outbox,
     SyncState,
     SyncConflicts,
@@ -39,6 +41,7 @@ part 'app_database.g.dart';
     PullDao,
     SyncConflictsDao,
     ChecklistItemsDao,
+    VisitsDao,
     SignaturesDao,
   ],
 )
@@ -131,7 +134,13 @@ class AppDatabase extends _$AppDatabase {
               );
             }
           }
+          if (from < 8) {
+            // B33: visitas (check-in e check-out).
+            await m.createTable(visits);
+            await m.createIndex(visitsStoreTechnicianIdx);
+          }
           if (from < 9) {
+            // B39: assinatura do responsável.
             await m.createTable(signatures);
             await m.create(signaturesOrphanFile);
           }
