@@ -146,14 +146,18 @@ void main() {
     expect(const SyncResult(pullError: 'x').reachedServer, isFalse);
   });
 
+  Future<void> recordConflict(String userId, {String entityId = 'o1'}) =>
+      db.syncConflictsDao.record(
+        entity: OutboxEntity.maintenanceOrder,
+        entityId: entityId,
+        reason: 'concluida',
+        at: now,
+        userId: userId,
+      );
+
   test('avisos de conflito: lista os ativos e o "Entendi" os esconde',
       () async {
-    await db.syncConflictsDao.record(
-      entity: OutboxEntity.maintenanceOrder,
-      entityId: 'o1',
-      reason: 'concluida',
-      at: now,
-    );
+    await recordConflict('u1');
 
     final notices = await gateway.watchConflicts().first;
     expect(notices.single.subject, ConflictSubject.order);
@@ -165,12 +169,60 @@ void main() {
     expect(await gateway.watchConflicts().first, isEmpty);
   });
 
+  test('mostra só os avisos de quem está logado', () async {
+    await recordConflict('u1', entityId: 'o1');
+    await recordConflict('u2', entityId: 'o2');
+
+    final notices = await gateway.watchConflicts().first;
+
+    expect(notices, hasLength(1));
+    expect(notices.single.id, 1);
+  });
+
+  test('outro usuário entra: passa a ver só os avisos dele', () async {
+    await recordConflict('u1', entityId: 'o1');
+    await recordConflict('u2', entityId: 'o2');
+    final seen = <int>[];
+    final sub = gateway
+        .watchConflicts()
+        .listen((notices) => seen.add(notices.length));
+    await pumpEventQueue();
+
+    remote.userId = 'u2';
+    remote.sessionController.add(null);
+    await pumpEventQueue();
+    await db.syncConflictsDao.dismissAll('u2', at: now);
+    await pumpEventQueue();
+    await sub.cancel();
+
+    expect(seen.first, 1);
+    expect(seen.last, 0);
+  });
+
+  test('o "Entendi" não dispensa os avisos de outro usuário', () async {
+    await recordConflict('u1', entityId: 'o1');
+    await recordConflict('u2', entityId: 'o2');
+
+    await gateway.dismissConflicts();
+
+    remote.userId = 'u2';
+    expect(await gateway.watchConflicts().first, hasLength(1));
+  });
+
+  test('sem sessão não há avisos', () async {
+    await recordConflict('u1');
+    remote.session = false;
+
+    expect(await gateway.watchConflicts().first, isEmpty);
+  });
+
   test('o "Entendi" apaga os avisos dispensados há muito tempo', () async {
     await db.syncConflictsDao.record(
       entity: OutboxEntity.store,
       entityId: 's1',
       reason: 'x',
       at: now,
+      userId: 'u1',
     );
     await gateway.dismissConflicts();
 
@@ -186,6 +238,7 @@ void main() {
             id: 1,
             entity: entity,
             entityId: 'x',
+            userId: 'u1',
             reason: 'r',
             detectedAt: now,
           ),
