@@ -30,7 +30,7 @@ class BuildAgenda {
 
     for (final item in items) {
       final order = item.order;
-      final date = order.scheduledFor ?? order.completedAt;
+      final date = order.agendaDate;
 
       switch (order.situationOn(today)) {
         case OrderSituation.cancelada:
