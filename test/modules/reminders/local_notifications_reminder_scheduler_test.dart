@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -343,6 +345,49 @@ void main() {
         expect(reads, 2);
       },
     );
+
+    test('duas chamadas ao mesmo tempo: lê uma vez e só a primeira recebe o '
+        'alvo', () async {
+      final gate = Completer<NotificationAppLaunchDetails?>();
+      var reads = 0;
+      when(() => plugin.getNotificationAppLaunchDetails()).thenAnswer((_) {
+        reads++;
+        return gate.future;
+      });
+
+      final first = scheduler.takeLaunchTarget();
+      final second = scheduler.takeLaunchTarget();
+      await pumpEventQueue();
+      gate.complete(launchedBy('user|tec|overdue'));
+
+      expect(
+        await first,
+        const OpenedReminder(target: OverdueOrdersTarget(), userId: 'tec'),
+      );
+      expect(await second, isNull);
+      expect(reads, 1);
+    });
+
+    test('falha numa das chamadas simultâneas: a outra tenta de novo', () async {
+      final gate = Completer<NotificationAppLaunchDetails?>();
+      var reads = 0;
+      when(() => plugin.getNotificationAppLaunchDetails()).thenAnswer((_) {
+        if (reads++ == 0) return gate.future;
+        return Future.value(launchedBy('user|tec|overdue'));
+      });
+
+      final first = scheduler.takeLaunchTarget();
+      final second = scheduler.takeLaunchTarget();
+      await pumpEventQueue();
+      gate.completeError(StateError('plugin'));
+
+      await expectLater(first, throwsStateError);
+      expect(
+        await second,
+        const OpenedReminder(target: OverdueOrdersTarget(), userId: 'tec'),
+      );
+      expect(reads, 2);
+    });
 
     test(
       'falha ao iniciar o plugin: a chamada seguinte tenta de novo',

@@ -291,6 +291,12 @@ void main() {
       expect(decoded?.target, order);
     });
 
+    test('id de usuário com codificação inválida descarta o payload', () {
+      expect(ReminderPayload.decode('user|%|overdue'), isNull);
+      expect(ReminderPayload.decode('user|%zz|overdue'), isNull);
+      expect(ReminderPayload.decode('user|%zz|order|o1|e1'), isNull);
+    });
+
     test('payload antigo, sem id de usuário, vem sem dono', () {
       expect(
         ReminderPayload.decode('order|o1|e1'),
