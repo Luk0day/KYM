@@ -9,13 +9,20 @@ part 'visits_dao.g.dart';
 class VisitsDao extends DatabaseAccessor<AppDatabase> with _$VisitsDaoMixin {
   VisitsDao(super.db);
 
-  SimpleSelectStatement<$VisitsTable, Visit> _openOf(String technicianId) =>
+  SimpleSelectStatement<$VisitsTable, Visit> _allOpenOf(String technicianId) =>
       select(visits)
         ..where(
           (v) => v.technicianId.equals(technicianId) & v.checkedOutAt.isNull(),
         )
-        ..orderBy([(v) => OrderingTerm.desc(v.checkedInAt)])
-        ..limit(1);
+        ..orderBy([(v) => OrderingTerm.desc(v.checkedInAt)]);
+
+  SimpleSelectStatement<$VisitsTable, Visit> _openOf(String technicianId) =>
+      _allOpenOf(technicianId)..limit(1);
+
+  /// Visitas abertas do técnico, da mais recente para a mais antiga. É uma só,
+  /// a não ser que a baixada traga outra, aberta em outro aparelho.
+  Future<List<Visit>> listOpenOf(String technicianId) =>
+      _allOpenOf(technicianId).get();
 
   /// Visita aberta mais recente do técnico, em qualquer loja.
   Future<Visit?> findOpenOf(String technicianId) =>

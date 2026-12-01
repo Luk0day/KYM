@@ -77,3 +77,18 @@ Map<String, Object?> serverPhoto(String id, String orderId, {int at = 0}) => {
       'updated_at': stamp(at),
     };
 
+Map<String, Object?> serverVisit(
+  String id,
+  String storeId, {
+  int at = 0,
+  String technicianId = 'u1',
+  String? checkedOutAt,
+}) =>
+    {
+      'id': id,
+      'store_id': storeId,
+      'technician_id': technicianId,
+      'checked_in_at': t0,
+      'checked_out_at': checkedOutAt,
+      'updated_at': stamp(at),
+    };

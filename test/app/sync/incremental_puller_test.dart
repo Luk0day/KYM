@@ -51,7 +51,7 @@ void main() {
       expect(result.deleted, 0);
       expect(
         remote.fetches.map((f) => f.$1),
-        ['stores', 'equipment', 'maintenance_orders', 'photos'],
+        ['stores', 'visits', 'equipment', 'maintenance_orders', 'photos'],
       );
       expect(remote.fetches.every((f) => f.$2 == null), isTrue);
 
@@ -284,6 +284,121 @@ void main() {
     });
   });
 
+  group('visitas', () {
+    Future<void> checkOutLocally(String id, DateTime at) async {
+      await db.visitsDao.closeVisit(id, at);
+      await db.outboxDao.enqueue(
+        userId: 'u1',
+        operation: OutboxOperation.update,
+        entity: OutboxEntity.visit,
+        entityId: id,
+        payload: {'checked_out_at': at.toUtc().toIso8601String()},
+      );
+    }
+
+    void seedOpenVisit() {
+      remote
+        ..serverUpsert('stores', serverStore('s1'))
+        ..serverUpsert('visits', serverVisit('v1', 's1'));
+    }
+
+    test('a aberta no servidor chega ao aparelho', () async {
+      seedOpenVisit();
+
+      await puller().pull();
+
+      final visit = await db.visitsDao.findOpenOf('u1');
+      expect(visit!.id, 'v1');
+      expect(visit.storeId, 's1');
+      expect(visit.checkedInAt.isAtSameMomentAs(DateTime.parse(t0)), isTrue);
+      expect(visit.syncedAt, now);
+    });
+
+    test('check-out feito em outro aparelho fecha a visita', () async {
+      seedOpenVisit();
+      await puller().pull();
+
+      remote.serverUpsert(
+        'visits',
+        serverVisit('v1', 's1', at: 60, checkedOutAt: stamp(60)),
+      );
+      await puller().pull();
+
+      expect(await db.visitsDao.findOpenOf('u1'), isNull);
+      expect(
+        (await db.visitsDao.findById('v1'))!
+            .checkedOutAt!
+            .isAtSameMomentAs(DateTime.parse(stamp(60))),
+        isTrue,
+      );
+    });
+
+    test('check-out durante a baixada não é desfeito por ela', () async {
+      seedOpenVisit();
+      await puller().pull();
+      // A página já saiu do servidor com a visita aberta.
+      remote.onFetch = (table, _) async {
+        if (table == 'visits') await checkOutLocally('v1', now);
+      };
+
+      await puller().pull(full: true);
+
+      expect((await db.visitsDao.findById('v1'))!.checkedOutAt, now);
+    });
+
+    test('check-in durante a reconciliação não é apagado', () async {
+      remote.serverUpsert('stores', serverStore('s1'));
+      await puller().pull();
+      remote.onFetch = (table, _) async {
+        if (table != 'visits') return;
+        await db.visitsDao.insertVisit(
+          VisitsCompanion.insert(
+            id: 'v-local',
+            storeId: 's1',
+            technicianId: 'u1',
+            checkedInAt: now,
+          ),
+        );
+        await db.outboxDao.enqueue(
+          userId: 'u1',
+          operation: OutboxOperation.insert,
+          entity: OutboxEntity.visit,
+          entityId: 'v-local',
+          payload: {'id': 'v-local', 'store_id': 's1'},
+        );
+      };
+
+      final result = await puller().pull(full: true);
+
+      expect(result.deleted, 0);
+      expect((await db.visitsDao.findOpenOf('u1'))!.id, 'v-local');
+    });
+
+    test('check-out na fila segura a loja da visita', () async {
+      seedOpenVisit();
+      await puller().pull();
+      await checkOutLocally('v1', now);
+      // O técnico perdeu acesso à loja.
+      remote.rows['stores']!.clear();
+      remote.rows['visits']!.clear();
+
+      await puller().pull(full: true);
+
+      expect(await db.storesDao.findById('s1'), isNotNull);
+      expect((await db.visitsDao.findById('v1'))!.checkedOutAt, now);
+    });
+
+    test('a que sumiu do servidor sai do aparelho', () async {
+      seedOpenVisit();
+      await puller().pull();
+      remote.rows['visits']!.clear();
+
+      await puller().pull(full: true);
+
+      expect(await db.visitsDao.findById('v1'), isNull);
+    });
+  });
+
   group('linhas problemáticas', () {
     test('órfã (pai não visível) é pulada', () async {
       remote.serverUpsert('equipment', serverEquipment('e9', 's-invisivel'));
@@ -439,7 +554,7 @@ void main() {
       seedServer();
       await puller().pull();
 
-      expect(await db.pullDao.clearState(), 4);
+      expect(await db.pullDao.clearState(), 5);
       remote.fetches.clear();
       await puller().pull();
 

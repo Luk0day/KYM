@@ -108,13 +108,21 @@ class PullTable<T extends Table, D> {
 }
 
 /// Tabelas baixadas, na ordem das chaves estrangeiras: o pai chega antes do
-/// filho. checklist_items, signatures e visits entram quando ganharem espelho
-/// no Drift.
+/// filho. checklist_items e signatures entram quando ganharem espelho no Drift.
 final List<PullTable<Table, dynamic>> pullTables = [
   PullTable<$StoresTable, Store>(
     remote: 'stores',
     local: (db) => db.stores,
     map: _store,
+  ),
+  // Logo depois das lojas: com a loja no aparelho o técnico já consegue ler o
+  // QR, e o check-in precisa saber da visita que ficou aberta no servidor
+  // (só uma por técnico, B05).
+  PullTable<$VisitsTable, Visit>(
+    remote: 'visits',
+    local: (db) => db.visits,
+    map: _visit,
+    parents: {'store_id': (db) => db.stores},
   ),
   PullTable<$EquipmentsTable, Equipment>(
     remote: 'equipment',
@@ -155,6 +163,24 @@ PulledRow<Store> _store(Map<String, dynamic> j, DateTime syncedAt) {
     syncedAt: Value(syncedAt),
   );
   return PulledRow(id: row.id.value, insert: row);
+}
+
+PulledRow<Visit> _visit(Map<String, dynamic> j, DateTime syncedAt) {
+  final checkedOutAt = _timestampOrNull(j, 'checked_out_at');
+  final insert = VisitsCompanion(
+    id: Value(_text(j, 'id')),
+    storeId: Value(_text(j, 'store_id')),
+    technicianId: Value(_text(j, 'technician_id')),
+    checkedInAt: Value(_timestamp(j, 'checked_in_at')),
+    checkedOutAt: Value(checkedOutAt),
+    syncedAt: Value(syncedAt),
+  );
+  // O servidor nunca reabre uma visita. Se a linha dele ainda está aberta e a
+  // do aparelho não, o check-out foi feito durante a baixada e está na fila.
+  final update = checkedOutAt == null
+      ? insert.copyWith(checkedOutAt: const Value.absent())
+      : insert;
+  return PulledRow(id: insert.id.value, insert: insert, update: update);
 }
 
 PulledRow<Equipment> _equipment(Map<String, dynamic> j, DateTime syncedAt) {

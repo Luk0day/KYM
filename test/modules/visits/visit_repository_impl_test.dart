@@ -108,6 +108,55 @@ void main() {
     ]);
   });
 
+  group('com outra visita aberta, vinda da baixada', () {
+    Future<void> pulled(String id, String storeId, DateTime at) =>
+        db.visitsDao.insertVisit(
+          VisitsCompanion.insert(
+            id: id,
+            storeId: storeId,
+            technicianId: 'tec-1',
+            checkedInAt: at,
+          ),
+        );
+
+    test('check-in encerra todas as abertas antes do novo', () async {
+      await insertStore('s3');
+      await pulled('servidor', 's1', checkInAt);
+      await pulled('outra', 's2', checkInAt.add(const Duration(minutes: 5)));
+
+      final visit = await repository.checkIn(
+        storeId: 's3',
+        technicianId: 'tec-1',
+        at: checkOutAt,
+      );
+
+      expect(await allOpen(), [visit]);
+      final entries = await db.outboxDao.listPending();
+      expect(entries.map((e) => (e.operation, e.entityId)), [
+        (OutboxOperation.update, 'outra'),
+        (OutboxOperation.update, 'servidor'),
+        (OutboxOperation.insert, visit.id),
+      ]);
+    });
+
+    test('check-in na loja da mais recente encerra só as outras', () async {
+      await pulled('servidor', 's1', checkInAt);
+      await pulled('outra', 's2', checkInAt.add(const Duration(minutes: 5)));
+
+      final visit = await repository.checkIn(
+        storeId: 's2',
+        technicianId: 'tec-1',
+        at: checkOutAt,
+      );
+
+      expect(visit.id, 'outra');
+      expect(await allOpen(), [visit]);
+      final [entry] = await db.outboxDao.listPending();
+      expect(entry.operation, OutboxOperation.update);
+      expect(entry.entityId, 'servidor');
+    });
+  });
+
   test('check-ins simultâneos deixam só uma visita aberta', () async {
     await Future.wait([
       for (final store in ['s1', 's2', 's1'])

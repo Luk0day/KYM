@@ -27,9 +27,15 @@ class VisitRepositoryImpl implements VisitRepository {
   }) => _db.transaction(() async {
     // Lida dentro da transação: um check-in simultâneo espera este terminar
     // e enxerga a visita que ele abriu.
-    final open = await _db.visitsDao.findOpenOf(technicianId);
-    if (open != null && open.storeId == storeId) return _toEntity(open);
-    if (open != null) await _close(_toEntity(open), at);
+    final open = await _db.visitsDao.listOpenOf(technicianId);
+    final latest = open.firstOrNull;
+    final current = latest != null && latest.storeId == storeId ? latest : null;
+    // Todas as outras, não só a mais recente: a que veio de outro aparelho
+    // faria o servidor recusar a nova (uma aberta por técnico).
+    for (final visit in open) {
+      if (visit.id != current?.id) await _close(_toEntity(visit), at);
+    }
+    if (current != null) return _toEntity(current);
 
     final id = _idGenerator();
     await _db.visitsDao.insertVisit(
