@@ -27,11 +27,13 @@ import 'package:kym/modules/profile/domain/usecases/prepare_sign_out.dart';
 import 'package:kym/modules/profile/domain/usecases/sync_now.dart';
 import 'package:kym/modules/profile/infra/services/key_value_notification_settings.dart';
 import 'package:kym/modules/profile/presenter/controllers/profile_controller.dart';
+import 'package:kym/modules/reminders/domain/usecases/reminder_usecases.dart';
 import 'package:kym/modules/sync/domain/entities/unsent_operations.dart';
 import 'package:kym/modules/sync/infra/services/unavailable_sync_gateway.dart';
 
 import '../../app/sync/fake_remote_sync_datasource.dart';
 import '../../app/sync/server_rows.dart';
+import '../../support/reminder_fakes.dart';
 import '../../support/sync_fakes.dart';
 
 class _Disk implements LocalFileStore {
@@ -503,6 +505,8 @@ void main() {
       String? displayName = 'Maria da Silva',
       String email = 'maria@kym.test',
       AppVersionProvider? version,
+      Future<void> Function()? onRemindersChanged,
+      FakeReminderNotifications? permissions,
     }) {
       final c = ProfileController(
         _session(
@@ -517,6 +521,10 @@ void main() {
         SyncBeforeSignOut(gateway, FakeDraftFlusher()),
         SyncNow(gateway),
         version ?? _Version(),
+        permission: permissions == null
+            ? null
+            : AskReminderPermission(settings, permissions),
+        onRemindersChanged: onRemindersChanged,
       );
       addTearDown(c.dispose);
       return c;
@@ -604,6 +612,131 @@ void main() {
 
       expect(c.notificationsEnabled, isFalse);
       expect(c.notificationsFailed, isTrue);
+    });
+
+    test(
+      'gravação antiga que termina depois não reagenda os lembretes',
+      () async {
+        final gated = _GatedSettings();
+        settings = gated;
+        var reschedules = 0;
+        final c = build(onRemindersChanged: () async => reschedules++);
+        await c.load();
+
+        final first = c.setNotificationsEnabled(false);
+        final second = c.setNotificationsEnabled(true);
+        gated.pending[1].complete();
+        await second;
+        expect(reschedules, 1);
+        gated.pending[0].complete();
+        await first;
+
+        expect(reschedules, 1);
+        expect(c.notificationsEnabled, isTrue);
+      },
+    );
+
+    test(
+      'falha da gravação mais recente reverte e reagenda os lembretes',
+      () async {
+        final gated = _GatedSettings();
+        settings = gated;
+        var reschedules = 0;
+        final c = build(onRemindersChanged: () async => reschedules++);
+        await c.load();
+
+        final first = c.setNotificationsEnabled(false);
+        final second = c.setNotificationsEnabled(true);
+        gated.pending[0].complete();
+        await first;
+        expect(reschedules, 0);
+        gated.pending[1].completeError(StateError('disco'));
+        await second;
+
+        expect(c.notificationsEnabled, isFalse);
+        expect(c.notificationsFailed, isTrue);
+        expect(reschedules, 1);
+      },
+    );
+
+    group('permissão do sistema', () {
+      late FakeReminderNotifications system;
+
+      setUp(() => system = FakeReminderNotifications());
+
+      test('sem pedido anterior, não há aviso de permissão negada', () async {
+        system.granted = false;
+        final c = build(permissions: system);
+
+        await c.load();
+
+        expect(settings.asked, isFalse);
+        expect(c.permissionDenied, isFalse);
+      });
+
+      test('pedida e não concedida: há aviso', () async {
+        system.granted = false;
+        settings.asked = true;
+        final c = build(permissions: system);
+
+        await c.load();
+
+        expect(c.permissionDenied, isTrue);
+      });
+
+      test('ao voltar ao app, relê a permissão e tira o aviso', () async {
+        system.granted = false;
+        settings.asked = true;
+        final c = build(permissions: system);
+        await c.load();
+        expect(c.permissionDenied, isTrue);
+
+        system.granted = true;
+        await c.refreshPermission();
+
+        expect(c.permissionDenied, isFalse);
+      });
+
+      test('ao voltar ao app, relê só a permissão', () async {
+        settings.asked = true;
+        final c = build(permissions: system);
+        await c.load();
+
+        settings.value = false;
+        system.granted = false;
+        await c.refreshPermission();
+
+        expect(c.notificationsEnabled, isTrue);
+        expect(c.permissionDenied, isTrue);
+      });
+
+      test(
+        'permissão revogada depois do load é pedida de novo ao ligar',
+        () async {
+          final c = build(permissions: system);
+          await c.load();
+          expect(c.permissionDenied, isFalse);
+
+          system.granted = false;
+          system.grantOnRequest = false;
+          await c.setNotificationsEnabled(false);
+          await c.setNotificationsEnabled(true);
+
+          expect(system.requestCalls, 1);
+          expect(settings.asked, isTrue);
+          expect(c.permissionDenied, isTrue);
+        },
+      );
+
+      test('já concedida, ligar o switch não pede de novo', () async {
+        final c = build(permissions: system);
+        await c.load();
+
+        await c.setNotificationsEnabled(false);
+        await c.setNotificationsEnabled(true);
+
+        expect(system.requestCalls, 0);
+      });
     });
 
     test('iniciais com emoji e acento', () {

@@ -78,6 +78,16 @@ class AskReminderPermission {
     }
   }
 
+  /// O app já pediu a permissão neste aparelho. Sem pedido, "não concedida"
+  /// ainda não é "negada". Na dúvida (erro), considera que não pediu.
+  Future<bool> wasAsked() async {
+    try {
+      return await _settings.wasPermissionAsked();
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Pede ao sistema. Devolve se ficou liberada.
   Future<bool> call() async {
     await _markAsked();
