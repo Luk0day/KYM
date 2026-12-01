@@ -172,6 +172,7 @@ class SyncService {
   Future<SyncResult>? _running;
   bool _rerunRequested = false;
   bool _fullPullRequested = false;
+  bool _paused = false;
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _retryTimer;
   DateTime? _retryAt;
@@ -179,6 +180,30 @@ class SyncService {
   final _progressChanges = StreamController<SyncProgress>.broadcast();
 
   bool get isRunning => _running != null;
+
+  /// O serviço está pausado: [sync] não roda nada (veja [pause]).
+  bool get isPaused => _paused;
+
+  /// Pausa o serviço e espera a rodada em andamento chegar ao próximo ponto
+  /// seguro, para nada ser gravado depois (a limpeza dos dados no logout, por
+  /// exemplo). Enquanto pausado, [sync] devolve uma rodada interrompida sem
+  /// tocar no banco nem no servidor. O erro da rodada em andamento fica com
+  /// quem a pediu; aqui só se espera ela acabar.
+  Future<void> pause() async {
+    _paused = true;
+    _cancelRetry();
+    final running = _running;
+    if (running == null) return;
+    try {
+      await running;
+    } catch (_) {
+      // Já chegou a quem pediu a rodada.
+    }
+  }
+
+  /// Tira a pausa. Não dispara rodada: o próximo gatilho (nova sessão, novo
+  /// item na fila) dispara.
+  void resume() => _paused = false;
 
   SyncProgress get progress => _progress;
 
@@ -256,7 +281,9 @@ class SyncService {
   /// que sumiu do servidor ("Sincronizar agora", B16). Se a rodada for
   /// interrompida, o pedido fica para a próxima.
   Future<SyncResult> sync({bool fullPull = false}) async {
+    // Pedido de reconciliação feito durante a pausa não se perde.
     if (fullPull) _fullPullRequested = true;
+    if (_paused) return const SyncResult(interruptedBy: _pausedInterruption);
     final running = _running;
     if (running != null) {
       _rerunRequested = true;
@@ -289,7 +316,7 @@ class SyncService {
     // Pedido que chegou depois da última volta, mas antes de a trava ser
     // liberada: atende agora para o item não ficar parado até o próximo
     // gatilho.
-    if (_rerunRequested && !result.interrupted) {
+    if (_rerunRequested && !result.interrupted && !_paused) {
       _rerunRequested = false;
       _trigger();
     }
@@ -312,6 +339,7 @@ class SyncService {
   }
 
   void _scheduleRetry(SyncResult result) {
+    if (_paused) return;
     final next = result.nextRetryAt;
     if (!result.interrupted) {
       _cancelRetry();
@@ -343,12 +371,15 @@ class SyncService {
     _retryAt = null;
   }
 
+  static const _pausedInterruption =
+      SyncNetworkException('sincronização pausada');
+
   Future<SyncResult> _runUntilSettled() async {
     var total = const SyncResult();
     do {
       _rerunRequested = false;
       total = total + await _runOnce();
-    } while (_rerunRequested && !total.interrupted);
+    } while (_rerunRequested && !total.interrupted && !_paused);
     return total;
   }
 
@@ -400,6 +431,16 @@ class SyncService {
     }
 
     for (final entry in items) {
+      if (_paused) {
+        return SyncResult(
+          sent: sent,
+          failed: failed,
+          skipped: skipped,
+          conflicts: conflicts,
+          interruptedBy: _pausedInterruption,
+          nextRetryAt: nextRetryAt(),
+        );
+      }
       if (discarded.contains(entry.id)) continue;
 
       // Item de outro usuário: o RLS exige que o dono esteja logado, então ele
@@ -505,6 +546,17 @@ class SyncService {
 
     await _outbox.purgeDone(olderThan: _clock().subtract(doneRetention));
 
+    if (_paused) {
+      return SyncResult(
+        sent: sent,
+        failed: failed,
+        skipped: skipped,
+        conflicts: conflicts,
+        interruptedBy: _pausedInterruption,
+        nextRetryAt: nextRetryAt(),
+      );
+    }
+
     final puller = _puller;
     PullResult? pulled;
     String? pullError;
@@ -539,6 +591,18 @@ class SyncService {
     var uploadFailed = 0;
     SyncNetworkException? uploadInterruptedBy;
     final uploader = _uploader;
+    if (_paused) {
+      return SyncResult(
+        sent: sent,
+        failed: failed,
+        skipped: skipped,
+        conflicts: conflicts,
+        interruptedBy: _pausedInterruption,
+        nextRetryAt: nextRetryAt(),
+        pulled: pulled,
+        pullError: pullError,
+      );
+    }
     if (uploader != null) {
       final files = await uploader.run(userId: userId);
       uploaded = files.uploaded;

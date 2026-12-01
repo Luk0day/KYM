@@ -5,12 +5,14 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/database/app_database.dart';
+import 'package:kym/app/sync/incremental_puller.dart';
 import 'package:kym/app/sync/infra/remote_sync_datasource.dart';
 import 'package:kym/app/sync/retry_policy.dart';
 import 'package:kym/app/sync/sync_exception.dart';
 import 'package:kym/app/sync/sync_service.dart';
 
 import 'fake_remote_sync_datasource.dart';
+import 'server_rows.dart';
 
 void main() {
   late AppDatabase db;
@@ -658,6 +660,110 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       expect(remote.pushed, isEmpty);
+    });
+  });
+
+  group('pausa', () {
+    test('pausado, não envia nem baixa e devolve interrompido', () async {
+      await enqueueOrder('o1');
+      final pulling = SyncService(
+        outbox: db.outboxDao,
+        remote: remote,
+        puller: IncrementalPuller(db: db, remote: remote, clock: () => now),
+        clock: () => now,
+      );
+      await pulling.pause();
+
+      final result = await pulling.sync();
+
+      expect(pulling.isPaused, isTrue);
+      expect(result.interrupted, isTrue);
+      expect(result.interruptedBy!.message, 'sincronização pausada');
+      expect(remote.pushed, isEmpty);
+      expect(remote.fetches, isEmpty);
+      await pulling.dispose();
+    });
+
+    test('pause espera a rodada em andamento terminar', () async {
+      await enqueueOrder('o1');
+      final gate = Completer<void>();
+      remote.onPush = (_) => gate.future;
+
+      final round = service.sync();
+      await pumpEventQueue();
+      var paused = false;
+      final pausing = service.pause().then((_) => paused = true);
+      await pumpEventQueue();
+
+      expect(paused, isFalse);
+      gate.complete();
+      await pausing;
+      expect(paused, isTrue);
+      expect((await round).sent, 1);
+      expect(service.isRunning, isFalse);
+    });
+
+    test('rodada pausada no meio não envia os itens seguintes', () async {
+      await enqueueOrder('o1');
+      final second = await enqueueOrder('o2');
+      final gate = Completer<void>();
+      remote.onPush = (op) => op.id == 'o1' ? gate.future : null;
+
+      final round = service.sync();
+      await pumpEventQueue();
+      final pausing = service.pause();
+      gate.complete();
+      await pausing;
+      final result = await round;
+
+      expect(remote.pushedIds, ['o1']);
+      expect(result.sent, 1);
+      expect(result.interruptedBy!.message, 'sincronização pausada');
+      expect((await entry(second)).status, OutboxStatus.pending);
+    });
+
+    test('pausar parado ou duas vezes completa logo', () async {
+      await service.pause();
+      await service.pause();
+
+      expect(service.isPaused, isTrue);
+    });
+
+    test('depois de resume, volta a enviar', () async {
+      await enqueueOrder('o1');
+      await service.pause();
+      expect((await service.sync()).interrupted, isTrue);
+
+      service.resume();
+      service.resume();
+      final result = await service.sync();
+
+      expect(service.isPaused, isFalse);
+      expect(result.sent, 1);
+      expect(remote.pushedIds, ['o1']);
+    });
+
+    test('fullPull pedido na pausa é feito depois do resume', () async {
+      final pulling = SyncService(
+        outbox: db.outboxDao,
+        remote: remote,
+        puller: IncrementalPuller(db: db, remote: remote, clock: () => now),
+        clock: () => now,
+      );
+      remote
+        ..serverUpsert('stores', serverStore('s1'))
+        ..serverUpsert('stores', serverStore('s2'));
+      await pulling.sync();
+      remote.rows['stores']!.remove('s2');
+
+      await pulling.pause();
+      await pulling.sync(fullPull: true);
+      pulling.resume();
+      final result = await pulling.sync();
+
+      expect(result.pulled!.deleted, 1);
+      expect(await db.storesDao.findById('s2'), isNull);
+      await pulling.dispose();
     });
   });
 }
