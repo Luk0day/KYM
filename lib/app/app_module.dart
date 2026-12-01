@@ -13,6 +13,7 @@ import '../modules/equipment/infra/repositories/equipment_repository_impl.dart';
 import '../modules/home/home_module.dart';
 import '../modules/home/home_routes.dart';
 import '../modules/orders/domain/repositories/order_repository.dart';
+import '../modules/orders/domain/services/signature_image_store.dart';
 import '../modules/orders/domain/usecases/duplicate_preventive.dart';
 import '../modules/orders/domain/usecases/schedule_preventive.dart';
 import '../modules/orders/infra/repositories/maintenance_record_repository_impl.dart';
@@ -67,6 +68,7 @@ import 'database/drift_local_data_cleaner.dart';
 import 'database/daos/maintenance_orders_dao.dart';
 import 'database/daos/outbox_dao.dart';
 import 'database/daos/photos_dao.dart';
+import 'database/daos/signatures_dao.dart';
 import 'database/daos/stores_dao.dart';
 import 'database/daos/sync_conflicts_dao.dart';
 import 'storage/key_value_store.dart';
@@ -87,6 +89,7 @@ class AppModule extends Module {
     this.photoCaptureFactory,
     this.storeAssignmentDataSourceFactory,
     this.storeCodeDataSourceFactory,
+    this.signatureImageStoreFactory,
     TechnicianDataSource Function()? technicianDataSourceFactory,
     this.visitClock = const VisitClock(),
     this.showGoogleSignIn = true,
@@ -133,6 +136,10 @@ class AppModule extends Module {
   /// modo fake: o código é conferido só no aparelho.
   final StoreCodeRemoteDataSource? Function()? storeCodeDataSourceFactory;
 
+  /// Onde o PNG da assinatura (B39) é gravado. Nulo: pasta de documentos do
+  /// app; os testes passam um em memória.
+  final SignatureImageStore Function()? signatureImageStoreFactory;
+
   /// Lista de técnicos por loja (B44), lida online do Supabase.
   final TechnicianDataSource Function() technicianDataSourceFactory;
 
@@ -164,8 +171,18 @@ class AppModule extends Module {
         // Indicador de sync (B21): estado global, um só no app.
         ..addLazySingleton<ConnectivityMonitor>(connectivityMonitorFactory)
         ..addLazySingleton<SyncGateway>(
-          (OutboxDao outbox, SyncConflictsDao conflicts, PhotosDao photos) =>
-              SyncGatewayImpl(outbox, sync, conflicts, photos),
+          (
+            OutboxDao outbox,
+            SyncConflictsDao conflicts,
+            PhotosDao photos,
+            SignaturesDao signatures,
+          ) => SyncGatewayImpl(
+            outbox,
+            sync,
+            conflicts,
+            photos,
+            signatures: signatures,
+          ),
         )
         ..addLazySingleton<WatchSyncStatus>(
           (ConnectivityMonitor monitor, SyncGateway gateway) =>
@@ -211,6 +228,7 @@ class AppModule extends Module {
         (AppDatabase db) => db.maintenanceOrdersDao,
       )
       ..addLazySingleton<PhotosDao>((AppDatabase db) => db.photosDao)
+      ..addLazySingleton<SignaturesDao>((AppDatabase db) => db.signaturesDao)
       ..addLazySingleton<OutboxDao>((AppDatabase db) => db.outboxDao)
       ..addLazySingleton<ChecklistItemsDao>(
         (AppDatabase db) => db.checklistItemsDao,
@@ -304,7 +322,9 @@ class AppModule extends Module {
       ..module(DashboardModule())
       ..module(HomeModule())
       ..module(EquipmentModule())
-      ..module(OrdersModule())
+      ..module(
+        OrdersModule(signatureImageStoreFactory: signatureImageStoreFactory),
+      )
       ..module(
         StoresModule(
           syncService: sync,

@@ -11,6 +11,7 @@ import '../../../equipment/presenter/utils/equipment_messages.dart';
 import '../../../photos/presenter/controllers/order_photos_controller.dart';
 import '../../../photos/presenter/widgets/order_photos_section.dart';
 import '../../domain/entities/maintenance_record.dart';
+import '../../domain/errors/signature_failure.dart';
 import '../../domain/rules/maintenance_record_rules.dart';
 import '../controllers/maintenance_record_controller.dart';
 
@@ -30,6 +31,11 @@ const String recordLoadErrorMessage =
     'Não foi possível carregar a ordem. Tente novamente.';
 const String recordSaveErrorMessage =
     'Não foi possível salvar a última alteração no aparelho. Tente de novo.';
+String signatureCollectedMessage(String signer) =>
+    'Assinatura de $signer coletada.';
+String signatureRedrawHint(String signer) =>
+    'O desenho da assinatura de $signer não chegou ao servidor. Toque em '
+    '"$concludeLabel" para coletá-lo de novo.';
 const String signatureUnavailableMessage =
     'Tudo pronto. A coleta de assinatura ainda não está disponível no app.';
 
@@ -39,7 +45,22 @@ String readOnlyMessage(ReadOnlyReason reason) => switch (reason) {
   ReadOnlyReason.notTechnician =>
     'Somente leitura: o registro é feito pelo técnico da ordem.',
   ReadOnlyReason.closed => 'Somente leitura: esta ordem já foi encerrada.',
+  ReadOnlyReason.signed =>
+    'Somente leitura: o responsável já assinou este registro. Para corrigir '
+        'algo antes do envio, descarte a assinatura e colete de novo.',
 };
+
+const String discardSignatureLabel = 'Descartar assinatura';
+
+String discardSignatureFailureMessage(SignatureFailure failure) =>
+    switch (failure) {
+      SignatureFailure.alreadySent =>
+        'A assinatura já foi enviada e não pode mais ser descartada.',
+      SignatureFailure.sending =>
+        'A assinatura está sendo enviada agora. Se o envio falhar, tente de '
+            'novo.',
+      _ => 'Não foi possível descartar a assinatura. Tente de novo.',
+    };
 
 String completionRequirementMessage(CompletionRequirement r) => switch (r) {
   CompletionRequirement.checklistOrNotes =>
@@ -135,7 +156,12 @@ class _MaintenanceRecordPageState extends State<MaintenanceRecordPage> {
                       ),
                     ),
                     Expanded(child: _body(record)),
-                    if (ready && !_controller.isReadOnly)
+                    // Assinado: o rodapé fica, com quem assinou e o caminho para
+                    // concluir.
+                    if (ready &&
+                        (!_controller.isReadOnly ||
+                            _controller.readOnlyReason ==
+                                ReadOnlyReason.signed))
                       // Em paisagem ou com fonte grande, o rodapé não toma a
                       // tela: o aviso rola e o botão fica sempre visível.
                       ConstrainedBox(
@@ -188,6 +214,23 @@ class _MaintenanceRecordPageState extends State<MaintenanceRecordPage> {
               children: [
                 if (readOnly != null) ...[
                   _Notice(text: readOnlyMessage(readOnly)),
+                  if (_controller.canDiscardSignature) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _controller.discardSignature,
+                        icon: const Icon(Icons.undo_rounded, size: 20),
+                        label: const Text(discardSignatureLabel),
+                      ),
+                    ),
+                  ],
+                  if (_controller.discardFailure case final failure?) ...[
+                    const SizedBox(height: 8),
+                    KymBanner(
+                      message: discardSignatureFailureMessage(failure),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                 ],
                 if (_controller.actionFailed) ...[
@@ -236,8 +279,15 @@ class _MaintenanceRecordPageState extends State<MaintenanceRecordPage> {
   Widget _footer() {
     final missing = _controller.missingForCompletion;
     final canConclude = missing.isEmpty && widget.onConclude != null;
+    final signature = _controller.signature;
     final hints = missing.isEmpty
-        ? [if (widget.onConclude == null) signatureUnavailableMessage]
+        ? [
+            if (widget.onConclude == null) signatureUnavailableMessage,
+            if (widget.onConclude != null && signature != null)
+              signature.needsRedraw
+                  ? signatureRedrawHint(signature.signerName)
+                  : signatureCollectedMessage(signature.signerName),
+          ]
         : missing.map(completionRequirementMessage).toList();
 
     return DecoratedBox(

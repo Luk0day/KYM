@@ -1,6 +1,7 @@
 import '../../../../app/database/app_database.dart';
 import '../../../../app/database/daos/outbox_dao.dart';
 import '../../../../app/database/daos/photos_dao.dart';
+import '../../../../app/database/daos/signatures_dao.dart';
 import '../../../../app/database/daos/sync_conflicts_dao.dart';
 import '../../../../app/sync/sync_service.dart';
 import '../../../../shared/domain/combine_latest.dart';
@@ -9,14 +10,16 @@ import '../../domain/entities/sync_conflict_notice.dart';
 import '../../domain/entities/unsent_operations.dart';
 import '../../domain/services/sync_gateway.dart';
 
-/// Liga o indicador à outbox (B19), aos arquivos das fotos (B23), ao
-/// `SyncService` (B19/B20) e aos avisos de conflito (B22).
+/// Liga o indicador à outbox (B19), aos arquivos das fotos (B23) e das
+/// assinaturas (B39), ao `SyncService` (B19/B20) e aos avisos de conflito
+/// (B22).
 class SyncGatewayImpl implements SyncGateway {
   SyncGatewayImpl(
     this._outbox,
     this._service,
     this._conflicts,
     this._photos, {
+    this._signatures,
     this._clock = DateTime.now,
   });
 
@@ -24,16 +27,20 @@ class SyncGatewayImpl implements SyncGateway {
   final SyncService _service;
   final SyncConflictsDao _conflicts;
   final PhotosDao _photos;
+
+  /// PNGs das assinaturas (B39). Nulo: o indicador conta só fila e fotos.
+  final SignaturesDao? _signatures;
   final DateTime Function() _clock;
 
   /// Avisos dispensados há mais tempo que isso são apagados.
   static const dismissedRetention = Duration(days: 30);
 
   @override
-  Stream<int> watchPendingCount() => combineLatest2(
+  Stream<int> watchPendingCount() => combineLatest3(
         _outbox.watchPendingCount(),
         _photos.watchPendingUploadCount(),
-        (int queue, int files) => queue + files,
+        _signatures?.watchPendingUploadCount() ?? Stream.value(0),
+        (int queue, int files, int signatures) => queue + files + signatures,
       );
 
   @override
@@ -41,18 +48,21 @@ class SyncGatewayImpl implements SyncGateway {
     final userId = await _service.currentUserId();
     final queue = await _outbox.countUnsentByOwner(userId);
     final files = await _photos.countPendingUploadsByOwner(userId);
+    // O PNG da assinatura (B39) ainda no aparelho também se perde ao sair.
+    final signatures = await _signatures?.countPendingUploadsByOwner(userId);
     return UnsentOperations(
-      own: queue.own + files.own,
-      others: queue.others + files.others,
-      refused: queue.refused + files.refused,
+      own: queue.own + files.own + (signatures?.own ?? 0),
+      others: queue.others + files.others + (signatures?.others ?? 0),
+      refused: queue.refused + files.refused + (signatures?.refused ?? 0),
     );
   }
 
   @override
-  Stream<int> watchFailedCount() => combineLatest2(
+  Stream<int> watchFailedCount() => combineLatest3(
         _outbox.watchFailedCount(),
         _photos.watchFailedUploadCount(),
-        (int queue, int files) => queue + files,
+        _signatures?.watchFailedUploadCount() ?? Stream.value(0),
+        (int queue, int files, int signatures) => queue + files + signatures,
       );
 
   @override
@@ -66,6 +76,7 @@ class SyncGatewayImpl implements SyncGateway {
   Future<void> retryFailed() async {
     await _outbox.resetFailed();
     await _photos.resetFailedUploads();
+    await _signatures?.resetFailedUploads();
   }
 
   @override
@@ -101,6 +112,7 @@ class SyncGatewayImpl implements SyncGateway {
           OutboxEntity.visit => ConflictSubject.visit,
           // Item do checklist (B36): faz parte do registro da ordem.
           OutboxEntity.checklistItem => ConflictSubject.order,
+          OutboxEntity.signature => ConflictSubject.order,
         },
         label: row.label,
         detectedAt: row.detectedAt,

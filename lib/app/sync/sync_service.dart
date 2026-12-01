@@ -7,6 +7,7 @@ import '../database/app_database.dart';
 import '../database/daos/outbox_dao.dart';
 import 'incremental_puller.dart';
 import 'photo_uploader.dart';
+import 'signature_uploader.dart';
 import 'infra/outbox_mapper.dart';
 import 'infra/remote_sync_datasource.dart';
 import 'retry_policy.dart';
@@ -149,12 +150,15 @@ class SyncProgress {
 /// - Por último, sobe os arquivos das fotos cuja linha já chegou ao servidor
 ///   (B23), com o [PhotoUploader], se houver. Um arquivo lento ou a rede
 ///   caindo no envio dele não impedem a baixada.
+/// - Depois das fotos, sobe o PNG das assinaturas (B39), com o
+///   [SignatureUploader], se houver e se a rede não caiu nas fotos.
 class SyncService {
   SyncService({
     required this._outbox,
     required this._remote,
     this._puller,
     this._uploader,
+    this._signatureUploader,
     this._mapper = const OutboxMapper(),
     this._retryPolicy = const RetryPolicy(),
     this._clock = DateTime.now,
@@ -165,6 +169,7 @@ class SyncService {
   final RemoteSyncDataSource _remote;
   final IncrementalPuller? _puller;
   final PhotoUploader? _uploader;
+  final SignatureUploader? _signatureUploader;
   final OutboxMapper _mapper;
   final RetryPolicy _retryPolicy;
   final DateTime Function() _clock;
@@ -616,6 +621,18 @@ class SyncService {
       uploadFailed = files.failed;
       fileRetryAt = files.nextRetryAt;
       uploadInterruptedBy = files.interruptedBy;
+    }
+    final signatureUploader = _signatureUploader;
+    if (signatureUploader != null && uploadInterruptedBy == null) {
+      final files = await signatureUploader.run(userId: userId);
+      uploaded += files.uploaded;
+      uploadFailed += files.failed;
+      uploadInterruptedBy = files.interruptedBy;
+      final signatureRetryAt = files.nextRetryAt;
+      if (signatureRetryAt != null &&
+          (fileRetryAt == null || signatureRetryAt.isBefore(fileRetryAt))) {
+        fileRetryAt = signatureRetryAt;
+      }
     }
 
     return SyncResult(

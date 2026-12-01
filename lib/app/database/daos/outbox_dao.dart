@@ -178,6 +178,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           at: at,
           userId: userId,
         );
+        if (entry.entity == OutboxEntity.signature) {
+          // A ordem já tem outra assinatura no servidor (B39). A linha local
+          // sai: a reconciliação traz a do servidor no lugar, e o PNG local
+          // (de outro desenho) nunca sobe por cima do que já está lá. O
+          // trigger guarda o arquivo como órfão.
+          final db = attachedDatabase;
+          await (db.delete(db.signatures)
+                ..where((s) => s.id.equals(entry.entityId)))
+              .go();
+        }
         await attachedDatabase.pullDao.requestFullPull(remoteTable);
       });
 
@@ -228,6 +238,41 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     if (list.isEmpty) return Future.value(0);
     return (delete(outbox)..where((o) => o.id.isIn(list))).go();
   }
+
+  /// Há uma operação de [entityId] sendo enviada agora (`processing`): o
+  /// servidor pode já tê-la recebido, então ela não pode mais ser trocada.
+  Future<bool> isSending({
+    required OutboxEntity entity,
+    required String entityId,
+  }) async {
+    final row = await (select(outbox)
+          ..where(
+            (o) =>
+                o.entity.equalsValue(entity) &
+                o.entityId.equals(entityId) &
+                o.status.equalsValue(OutboxStatus.processing),
+          )
+          ..limit(1))
+        .getSingleOrNull();
+    return row != null;
+  }
+
+  /// Apaga as operações de [entityId] que ainda não subiram (pendentes ou
+  /// falhas). Devolve quantas.
+  Future<int> deleteUnsent({
+    required OutboxEntity entity,
+    required String entityId,
+  }) =>
+      (delete(outbox)..where(
+            (o) =>
+                o.entity.equalsValue(entity) &
+                o.entityId.equals(entityId) &
+                o.status.isIn([
+                  OutboxStatus.pending.name,
+                  OutboxStatus.failed.name,
+                ]),
+          ))
+          .go();
 
   /// Leva [fields] para as operações de [entityId] que ainda não subiram
   /// (pendentes ou falhas; as em envio ficam como estão), só nas chaves que
@@ -396,6 +441,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       OutboxEntity.checklistItem => (db.update(db.checklistItems)
             ..where((t) => t.id.equals(id)))
           .write(ChecklistItemsCompanion(syncedAt: Value(at))),
+      OutboxEntity.signature => (db.update(db.signatures)
+            ..where((t) => t.id.equals(id)))
+          .write(SignaturesCompanion(syncedAt: Value(at))),
       // Sem espelho local: não há registro a marcar.
       OutboxEntity.storeAssignment => Future<int>.value(0),
     };

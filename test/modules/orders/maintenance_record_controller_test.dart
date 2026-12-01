@@ -6,8 +6,12 @@ import 'package:kym/modules/auth/presenter/controllers/session_controller.dart';
 import 'package:kym/modules/orders/domain/entities/checklist_item.dart';
 import 'package:kym/modules/orders/domain/entities/maintenance_order.dart';
 import 'package:kym/modules/orders/domain/entities/maintenance_record.dart';
+import 'package:kym/modules/orders/domain/entities/order_signature.dart';
+import 'package:kym/modules/orders/domain/errors/signature_failure.dart';
+import 'package:kym/modules/orders/domain/repositories/signature_repository.dart';
 import 'package:kym/modules/orders/domain/rules/maintenance_record_rules.dart';
 import 'package:kym/modules/orders/domain/usecases/maintenance_record_usecases.dart';
+import 'package:kym/modules/orders/domain/usecases/signature_usecases.dart';
 import 'package:kym/modules/orders/presenter/controllers/maintenance_record_controller.dart';
 import 'package:kym/modules/orders/presenter/pages/maintenance_record_page.dart';
 import 'package:mocktail/mocktail.dart';
@@ -23,6 +27,8 @@ class _MockToggle extends Mock implements ToggleChecklistItem {}
 class _MockSaveNotes extends Mock implements SaveOrderNotes {}
 
 class _MockSubmit extends Mock implements SubmitOrderDraft {}
+
+class _MockSignatures extends Mock implements SignatureRepository {}
 
 final _now = DateTime(2026, 11, 28, 14);
 
@@ -234,6 +240,94 @@ void main() {
     await controller.toggle('i1', true);
     expect(controller.actionFailed, isFalse);
     controller.dispose();
+  });
+
+  group('depois de assinado (B39)', () {
+    late _MockSignatures signatures;
+    late StreamController<OrderSignature?> signature;
+
+    setUp(() {
+      signatures = _MockSignatures();
+      signature = StreamController<OrderSignature?>.broadcast();
+      when(() => signatures.watch('o1')).thenAnswer((_) => signature.stream);
+      when(() => signatures.discard('o1')).thenAnswer((_) async {});
+    });
+
+    tearDown(() => signature.close());
+
+    MaintenanceRecordController signedController() =>
+        MaintenanceRecordController(
+          watch,
+          start,
+          toggle,
+          saveNotes,
+          submit,
+          sessionFor(UserRole.tecnico),
+          watchSignature: WatchOrderSignature(signatures),
+          discardSignature: DiscardSignature(signatures),
+          notesDebounce: const Duration(milliseconds: 50),
+        );
+
+    OrderSignature signed({bool sent = false}) => OrderSignature(
+      orderId: 'o1',
+      signerName: 'Maria',
+      signedAt: _now,
+      sent: sent,
+    );
+
+    test('o registro fica só leitura e nada é gravado', () async {
+      final controller = signedController()..load('o1');
+      addTearDown(controller.dispose);
+      records.add(_record());
+      signature.add(signed());
+      await pumpEventQueue();
+
+      expect(controller.readOnlyReason, ReadOnlyReason.signed);
+      await controller.toggle('i1', true);
+      verifyNever(() => toggle(any(), done: any(named: 'done')));
+      expect(controller.canDiscardSignature, isTrue);
+    });
+
+    test('descartar antes do envio chama o repositório', () async {
+      final controller = signedController()..load('o1');
+      addTearDown(controller.dispose);
+      records.add(_record());
+      signature.add(signed());
+      await pumpEventQueue();
+
+      expect(await controller.discardSignature(), isTrue);
+      verify(() => signatures.discard('o1')).called(1);
+
+      // A assinatura some do banco: o registro volta a ser editado.
+      signature.add(null);
+      await pumpEventQueue();
+      expect(controller.readOnlyReason, isNull);
+    });
+
+    test('enviada: não oferece descartar', () async {
+      final controller = signedController()..load('o1');
+      addTearDown(controller.dispose);
+      records.add(_record());
+      signature.add(signed(sent: true));
+      await pumpEventQueue();
+
+      expect(controller.readOnlyReason, ReadOnlyReason.signed);
+      expect(controller.canDiscardSignature, isFalse);
+    });
+
+    test('descarte recusado mostra o motivo', () async {
+      when(() => signatures.discard('o1')).thenThrow(
+        const SignatureException(SignatureFailure.sending),
+      );
+      final controller = signedController()..load('o1');
+      addTearDown(controller.dispose);
+      records.add(_record());
+      signature.add(signed());
+      await pumpEventQueue();
+
+      expect(await controller.discardSignature(), isFalse);
+      expect(controller.discardFailure, SignatureFailure.sending);
+    });
   });
 
   test('ordem de outro técnico: só leitura, nada é gravado', () async {

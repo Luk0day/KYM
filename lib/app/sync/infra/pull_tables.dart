@@ -108,7 +108,7 @@ class PullTable<T extends Table, D> {
 }
 
 /// Tabelas baixadas, na ordem das chaves estrangeiras: o pai chega antes do
-/// filho. signatures entra quando ganhar espelho no Drift.
+/// filho.
 final List<PullTable<Table, dynamic>> pullTables = [
   PullTable<$StoresTable, Store>(
     remote: 'stores',
@@ -150,6 +150,15 @@ final List<PullTable<Table, dynamic>> pullTables = [
     remote: 'photos',
     local: (db) => db.photos,
     map: _photo,
+    parents: {'order_id': (db) => db.maintenanceOrders},
+  ),
+  // A assinatura feita em outro aparelho (ou antes de reinstalar o app, B39)
+  // chega por aqui: sem ela, o técnico assinaria de novo e o PNG novo subiria
+  // por cima do que o responsável assinou.
+  PullTable<$SignaturesTable, SignatureEntry>(
+    remote: 'signatures',
+    local: (db) => db.signatures,
+    map: _signature,
     parents: {'order_id': (db) => db.maintenanceOrders},
   ),
 ];
@@ -262,6 +271,31 @@ PulledRow<Photo> _photo(Map<String, dynamic> j, DateTime syncedAt) {
   );
   // Foto nova vinda do servidor: o arquivo já está no Storage. Se a foto já
   // existe no aparelho, o arquivo local e o estado do envio (B23) ficam.
+  final insert = update.copyWith(
+    uploadStatus: const Value(PhotoUploadStatus.uploaded),
+  );
+  return PulledRow(id: update.id.value, insert: insert, update: update);
+}
+
+/// O id da assinatura é sempre derivado da ordem (uuid v5, veja
+/// `SignatureRepositoryImpl.signatureIdFor`), em qualquer aparelho, então a
+/// do servidor e a local da mesma ordem são a mesma linha. O servidor não tem
+/// `created_by`: a linha baixada fica sem dono, o que não importa, porque o
+/// PNG dela já está no Storage.
+PulledRow<SignatureEntry> _signature(
+  Map<String, dynamic> j,
+  DateTime syncedAt,
+) {
+  final update = SignaturesCompanion(
+    id: Value(_text(j, 'id')),
+    orderId: Value(_text(j, 'order_id')),
+    signerName: Value(_text(j, 'signer_name')),
+    storagePath: Value(_text(j, 'storage_path')),
+    signedAt: Value(_timestamp(j, 'signed_at')),
+    syncedAt: Value(syncedAt),
+  );
+  // Assinatura nova vinda do servidor: o PNG já está no Storage. Se ela já
+  // existe no aparelho, o arquivo local e o estado do envio ficam.
   final insert = update.copyWith(
     uploadStatus: const Value(PhotoUploadStatus.uploaded),
   );
