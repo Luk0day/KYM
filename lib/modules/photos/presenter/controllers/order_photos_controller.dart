@@ -124,6 +124,11 @@ class OrderPhotosController extends ChangeNotifier {
 
   Future<bool> remove(OrderPhoto photo) async {
     _notice = null;
+    if (!photo.canDelete) {
+      _notice = OrderPhotosNotice.alreadyUploaded;
+      _notify();
+      return false;
+    }
     try {
       await _remove(photo.id);
       _notify();

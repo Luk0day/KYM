@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/database/app_database.dart';
@@ -95,11 +97,38 @@ void main() {
       expect(row.takenAt, now);
     });
 
+    test('enfileira o registro da foto para o servidor', () async {
+      await addTo('o1', kind: ServicePhotoKind.antes);
+
+      final [entry] = await db.outboxDao.listPending();
+      expect(entry.entity, OutboxEntity.photo);
+      expect(entry.operation, OutboxOperation.insert);
+      expect(entry.entityId, 'p1');
+      expect(entry.userId, 'tec');
+      // As colunas e os valores que a RLS de photos (B05) confere.
+      expect(jsonDecode(entry.payload), {
+        'id': 'p1',
+        'order_id': 'o1',
+        'storage_path': 'orders/o1/p1.jpg',
+        'kind': 'antes',
+        'taken_at': now.toUtc().toIso8601String(),
+        'created_by': 'tec',
+      });
+    });
+
+    test('foto que não entra no banco também não entra na fila', () async {
+      // Ordem fora do aparelho: a chave estrangeira recusa a foto.
+      await expectLater(addTo('nada'), throwsA(anything));
+
+      expect(await db.outboxDao.listUnsent(), isEmpty);
+    });
+
     test('câmera cancelada não grava nada', () async {
       capture.cancelNext = true;
 
       expect(await addTo('o1'), isNull);
       expect(await db.photosDao.listByOrder('o1'), isEmpty);
+      expect(await db.outboxDao.listUnsent(), isEmpty);
     });
 
     test('limite de $maxPhotosPerOrder fotos por ordem', () async {
@@ -148,13 +177,63 @@ void main() {
   });
 
   group('RemoveOrderPhoto', () {
-    test('apaga o arquivo e a linha', () async {
+    test('apaga o arquivo, a linha e o item da fila', () async {
       final photo = (await addTo('o1'))!;
+      await addTo('o1');
 
       await remove(photo.id);
 
       expect(await db.photosDao.findById(photo.id), isNull);
       expect(File(photo.localPath!).existsSync(), isFalse);
+      final [other] = await db.outboxDao.listUnsent();
+      expect(other.entityId, 'p2');
+    });
+
+    test('envio recusado: a foto sai da fila junto', () async {
+      final photo = (await addTo('o1'))!;
+      final [entry] = await db.outboxDao.listPending();
+      await db.outboxDao.markFailed(entry.id, 'recusado');
+
+      await remove(photo.id);
+
+      expect(await db.outboxDao.listUnsent(), isEmpty);
+    });
+
+    test('registro já no servidor, arquivo ainda não: não é excluída', () async {
+      final photo = (await addTo('o1'))!;
+      final [entry] = await db.outboxDao.listPending();
+      await db.outboxDao.markDoneAndSynced(entry, now);
+
+      await expectLater(
+        remove(photo.id),
+        _failure(OrderPhotoFailureType.alreadyUploaded),
+      );
+      expect(await db.photosDao.findById(photo.id), isNotNull);
+      expect(File(photo.localPath!).existsSync(), isTrue);
+    });
+
+    test('durante o envio não é excluída', () async {
+      final photo = (await addTo('o1'))!;
+      final [entry] = await db.outboxDao.listPending();
+      await db.outboxDao.markProcessing(entry.id);
+
+      await expectLater(
+        remove(photo.id),
+        _failure(OrderPhotoFailureType.sending),
+      );
+      expect(await db.photosDao.findById(photo.id), isNotNull);
+      expect(await db.outboxDao.findById(entry.id), isNotNull);
+      expect(File(photo.localPath!).existsSync(), isTrue);
+    });
+
+    test('envio que termina depois de a tela ler a foto', () async {
+      final photo = (await addTo('o1'))!;
+      await (db.update(db.photos)..where((p) => p.id.equals(photo.id))).write(
+        PhotosCompanion(syncedAt: Value(now)),
+      );
+
+      expect(await repository.remove(photo.id), isFalse);
+      expect(await db.photosDao.findById(photo.id), isNotNull);
     });
 
     test('foto já enviada não é excluída', () async {

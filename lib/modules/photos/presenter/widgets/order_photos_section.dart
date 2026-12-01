@@ -28,8 +28,8 @@ String orderPhotosNoticeMessage(OrderPhotosNotice notice) => switch (notice) {
   OrderPhotosNotice.cameraUnavailable =>
     'Nenhuma câmera disponível neste aparelho.',
   OrderPhotosNotice.limitReached =>
-    'Limite de $maxPhotosPerOrder fotos por ordem. Exclua uma para tirar '
-        'outra.',
+    'Limite de $maxPhotosPerOrder fotos por ordem. Para tirar outra, exclua '
+        'uma que ainda não foi enviada.',
   OrderPhotosNotice.captureFailed =>
     'Não foi possível guardar a foto. Tente de novo.',
   OrderPhotosNotice.alreadyUploaded =>
@@ -53,6 +53,11 @@ class OrderPhotosSection extends StatelessWidget {
   final bool enabled;
 
   Future<void> _delete(BuildContext context, OrderPhoto photo) async {
+    if (!photo.canDelete) {
+      // Sem confirmação: o controller só mostra o aviso.
+      await controller.remove(photo);
+      return;
+    }
     final confirmed = await showKymConfirmDialog(
       context,
       title: 'Excluir foto?',
@@ -67,7 +72,7 @@ class OrderPhotosSection extends StatelessWidget {
     final delete = await showDialog<bool>(
       context: context,
       builder: (context) =>
-          _PhotoViewer(photo: photo, canDelete: enabled && !photo.uploaded),
+          _PhotoViewer(photo: photo, canDelete: enabled && photo.canDelete),
     );
     if ((delete ?? false) && context.mounted) await _delete(context, photo);
   }
@@ -137,7 +142,8 @@ class OrderPhotosSection extends StatelessWidget {
             if (enabled) ...[
               const SizedBox(height: 6),
               Text(
-                'Até $maxPhotosPerOrder fotos. Segure uma foto para excluir.',
+                'Até $maxPhotosPerOrder fotos. Segure uma foto para excluir '
+                'antes do envio.',
                 style: AppTextStyles.metadata,
               ),
             ],

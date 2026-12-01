@@ -206,7 +206,7 @@ void main() {
       expect(await c.remove(c.photos.single), isFalse);
       expect(c.notice, OrderPhotosNotice.alreadyUploaded);
 
-      await repository.remove('p2');
+      await db.photosDao.deleteById('p2');
       await pumpEventQueue();
       expect(
         await c.remove(
@@ -357,6 +357,36 @@ void main() {
       await settle(tester);
 
       expect(find.text('Nenhuma foto ainda.'), findsOneWidget);
+    });
+
+    photoTest('foto já no servidor: segurar só avisa, sem confirmação', (
+      tester,
+    ) async {
+      await pump(tester);
+      await tester.tap(find.bySemanticsLabel('Adicionar foto'));
+      await settle(tester);
+      await tester.runAsync(() async {
+        final [entry] = await db.outboxDao.listPending();
+        await db.outboxDao.markDoneAndSynced(entry, DateTime(2026, 11, 28));
+      });
+      await settle(tester);
+
+      await tester.longPress(find.bySemanticsLabel('Foto 1 de 1, Depois'));
+      await settle(tester);
+
+      expect(find.text('Excluir foto?'), findsNothing);
+      expect(
+        find.text(
+          orderPhotosNoticeMessage(OrderPhotosNotice.alreadyUploaded),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('1 foto guardada no aparelho.'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('Foto 1 de 1, Depois'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('Excluir foto'), findsNothing);
     });
 
     photoTest('câmera negada explica e abre as configurações', (

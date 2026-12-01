@@ -15,6 +15,7 @@ class OrderPhoto {
     required this.kind,
     required this.takenAt,
     required this.uploaded,
+    this.synced = false,
     this.localPath,
   });
 
@@ -29,8 +30,15 @@ class OrderPhoto {
   final ServicePhotoKind kind;
   final DateTime takenAt;
 
-  /// Já enviada ao Storage: não pode mais ser excluída pelo app.
+  /// O arquivo já está no Storage.
   final bool uploaded;
+
+  /// O registro da foto já está no servidor (vai antes do arquivo, B23).
+  final bool synced;
+
+  /// Só a foto que o servidor ainda não conhece pode ser excluída: lá ninguém
+  /// tem permissão de apagar, e ela voltaria na próxima baixada.
+  bool get canDelete => !uploaded && !synced;
 
   static String storagePathFor(String orderId, String photoId) =>
       'orders/$orderId/$photoId.jpg';

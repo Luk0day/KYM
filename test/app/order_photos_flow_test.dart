@@ -83,6 +83,11 @@ void main() {
     expect(photos.single.storagePath, 'orders/$_next/${photos.single.id}.jpg');
     expect(photos.single.createdBy, FakeDataSeeder.tecnicoId);
     expect(capture.requests.single.orderId, _next);
+    final queued = (await tester.runAsync(db.outboxDao.listPending))!;
+    expect(
+      queued.where((e) => e.entity == OutboxEntity.photo).single.entityId,
+      photos.single.id,
+    );
 
     semantics.dispose();
     await tester.pumpWidget(const SizedBox());

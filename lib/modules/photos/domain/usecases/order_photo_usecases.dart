@@ -10,8 +10,11 @@ enum OrderPhotoFailureType {
   /// Já tem [maxPhotosPerOrder] fotos.
   limitReached,
 
-  /// Já enviada: excluir aqui deixaria o Storage e o banco diferentes.
+  /// Já no servidor: excluir aqui deixaria o aparelho e ele diferentes.
   alreadyUploaded,
+
+  /// O envio começou: só dá para saber se ela pode ser excluída no fim dele.
+  sending,
   notFound,
 }
 
@@ -124,7 +127,8 @@ Future<OrderPhoto> _save(
   return photo;
 }
 
-/// Exclui a foto (arquivo e linha), só se ainda não foi enviada.
+/// Exclui a foto (arquivo, linha e item da fila), só se o servidor ainda não a
+/// conhece.
 class RemoveOrderPhoto {
   RemoveOrderPhoto(this._capture, this._repository);
 
@@ -136,10 +140,12 @@ class RemoveOrderPhoto {
     if (photo == null) {
       throw const OrderPhotoFailure(OrderPhotoFailureType.notFound);
     }
-    if (photo.uploaded) {
+    if (!photo.canDelete) {
       throw const OrderPhotoFailure(OrderPhotoFailureType.alreadyUploaded);
     }
-    await _repository.remove(photoId);
+    if (!await _repository.remove(photoId)) {
+      throw const OrderPhotoFailure(OrderPhotoFailureType.sending);
+    }
     final path = photo.localPath;
     if (path != null) await _capture.delete(path);
   }
