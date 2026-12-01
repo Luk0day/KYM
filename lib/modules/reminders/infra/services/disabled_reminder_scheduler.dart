@@ -22,6 +22,9 @@ class DisabledReminderScheduler implements ReminderNotifications {
   Future<ReminderTarget?> takeLaunchTarget() async => null;
 
   @override
+  Future<DateTime> now() async => DateTime.now();
+
+  @override
   Future<bool> isGranted() async => true;
 
   @override

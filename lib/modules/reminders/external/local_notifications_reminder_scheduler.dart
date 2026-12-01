@@ -141,6 +141,24 @@ class LocalNotificationsReminderScheduler implements ReminderNotifications {
     payload: ReminderPayload.encode(reminder.target),
   );
 
+  /// A hora atual de Recife como `DateTime` simples (mesmos campos, sem
+  /// fuso): o inverso de [toZoned]. Assim as regras e o agendamento usam o
+  /// mesmo relógio de parede, qualquer que seja o fuso do aparelho.
+  @override
+  Future<DateTime> now() async {
+    await _init();
+    final now = tz.TZDateTime.from(_clock(), _location);
+    return DateTime(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      now.minute,
+      now.second,
+      now.millisecond,
+    );
+  }
+
   /// O horário do lembrete no fuso do app. Precisa de `_init()` antes.
   @visibleForTesting
   tz.TZDateTime toZoned(DateTime at) => tz.TZDateTime(

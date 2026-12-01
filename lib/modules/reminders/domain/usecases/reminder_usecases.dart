@@ -20,14 +20,17 @@ class RefreshReminders {
     this._enabled,
     this._scheduler, {
     this._build = const BuildReminders(),
-    this._clock = DateTime.now,
+    this._clock,
   });
 
   final OrderRepository _orders;
   final GetNotificationsEnabled _enabled;
   final ReminderScheduler _scheduler;
   final BuildReminders _build;
-  final DateTime Function() _clock;
+
+  /// Só os testes injetam; sem ele vale o relógio do agendador, o mesmo
+  /// relógio de parede de Recife em que os lembretes são agendados.
+  final DateTime Function()? _clock;
 
   /// Sem sessão, lojista ou preferência desligada: cancela tudo. Devolve
   /// quantos lembretes ficaram agendados.
@@ -37,7 +40,8 @@ class RefreshReminders {
       return 0;
     }
     final items = await _orders.watchAgenda(assignedTo: _assignee(user)).first;
-    final reminders = _build(user: user, items: items, now: _clock());
+    final now = _clock?.call() ?? await _scheduler.now();
+    final reminders = _build(user: user, items: items, now: now);
     await _scheduler.replaceAll(reminders);
     return reminders.length;
   }
@@ -110,16 +114,16 @@ class AskReminderPermission {
 /// Lembrete de teste em alguns segundos, para a validação manual em modo
 /// debug (a regra real só dispara às 8h).
 class ScheduleTestReminder {
-  ScheduleTestReminder(
-    this._scheduler, {
-    this._clock = DateTime.now,
-  });
+  ScheduleTestReminder(this._scheduler, {this._clock});
 
   final ReminderScheduler _scheduler;
-  final DateTime Function() _clock;
+
+  /// Só os testes injetam; sem ele vale o relógio do agendador, o mesmo
+  /// relógio de parede de Recife em que os lembretes são agendados.
+  final DateTime Function()? _clock;
 
   Future<DateTime> call({Duration delay = const Duration(seconds: 10)}) async {
-    final at = _clock().add(delay);
+    final at = (_clock?.call() ?? await _scheduler.now()).add(delay);
     await _scheduler.scheduleTest(
       Reminder(
         id: ReminderIds.test,

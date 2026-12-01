@@ -90,6 +90,14 @@ void main() {
 
   tearDown(() => scheduler.dispose());
 
+  test('now devolve o relógio de parede de Recife, sem fuso', () async {
+    final now = await scheduler.now();
+
+    // O relógio do teste marca 12h UTC: em Recife (UTC−3), 9h.
+    expect(now, DateTime(2026, 11, 29, 9));
+    expect(now.isUtc, isFalse);
+  });
+
   group('replaceAll', () {
     test('cancela o que sobrou e agenda às 8h no fuso de Recife', () async {
       when(() => plugin.pendingNotificationRequests()).thenAnswer(

@@ -104,6 +104,9 @@ class FakeReminderNotifications implements ReminderNotifications {
   ReminderTarget? launchTarget;
   Completer<void>? gate;
 
+  /// O "agora" do agendador; sem valor, usa o relógio do aparelho.
+  DateTime? nowValue;
+
   final _opened = StreamController<ReminderTarget>.broadcast();
 
   void tap(ReminderTarget target) => _opened.add(target);
@@ -128,6 +131,9 @@ class FakeReminderNotifications implements ReminderNotifications {
     if (error case final e?) throw e;
     tests.add(reminder);
   }
+
+  @override
+  Future<DateTime> now() async => nowValue ?? DateTime.now();
 
   @override
   Stream<ReminderTarget> get opened => _opened.stream;

@@ -75,10 +75,9 @@ void main() {
 
       expect(count, 2);
       expect(orders.requestedAssignees, ['tec']);
-      expect(
-        notifications.scheduled!.map((r) => r.target).toSet(),
-        {const OrderReminderTarget(orderId: 'minha', equipmentId: 'eq-minha')},
-      );
+      expect(notifications.scheduled!.map((r) => r.target).toSet(), {
+        const OrderReminderTarget(orderId: 'minha', equipmentId: 'eq-minha'),
+      });
     });
 
     test('gestor: olha todas as ordens e agenda o resumo', () async {
@@ -94,16 +93,19 @@ void main() {
       );
     });
 
-    test('sem sessão, lojista ou preferência desligada: cancela tudo', () async {
-      expect(await refresh(null), 0);
-      expect(await refresh(_lojista), 0);
-      await settings.setEnabled(false);
-      expect(await refresh(_tecnico), 0);
+    test(
+      'sem sessão, lojista ou preferência desligada: cancela tudo',
+      () async {
+        expect(await refresh(null), 0);
+        expect(await refresh(_lojista), 0);
+        await settings.setEnabled(false);
+        expect(await refresh(_tecnico), 0);
 
-      expect(notifications.cancelAllCalls, 3);
-      expect(notifications.replaceCalls, 0);
-      expect(orders.requestedAssignees, isEmpty);
-    });
+        expect(notifications.cancelAllCalls, 3);
+        expect(notifications.replaceCalls, 0);
+        expect(orders.requestedAssignees, isEmpty);
+      },
+    );
 
     test('erro ao ler a preferência: considera ligada', () async {
       refresh = RefreshReminders(
@@ -145,25 +147,31 @@ void main() {
       ask = AskReminderPermission(settings, notifications);
     });
 
-    test('explica uma vez, para quem recebe lembretes sem a permissão', () async {
-      expect(await ask.shouldExplain(_tecnico), isTrue);
-      expect(await ask.shouldExplain(_gestor), isTrue);
-      expect(await ask.shouldExplain(_lojista), isFalse);
+    test(
+      'explica uma vez, para quem recebe lembretes sem a permissão',
+      () async {
+        expect(await ask.shouldExplain(_tecnico), isTrue);
+        expect(await ask.shouldExplain(_gestor), isTrue);
+        expect(await ask.shouldExplain(_lojista), isFalse);
 
-      expect(await ask(), isTrue);
-      expect(notifications.requestCalls, 1);
-      expect(await settings.wasPermissionAsked(), isTrue);
-      expect(await ask.shouldExplain(_tecnico), isFalse);
-    });
+        expect(await ask(), isTrue);
+        expect(notifications.requestCalls, 1);
+        expect(await settings.wasPermissionAsked(), isTrue);
+        expect(await ask.shouldExplain(_tecnico), isFalse);
+      },
+    );
 
-    test('com a permissão ou com a preferência desligada, não explica', () async {
-      notifications.granted = true;
-      expect(await ask.shouldExplain(_tecnico), isFalse);
+    test(
+      'com a permissão ou com a preferência desligada, não explica',
+      () async {
+        notifications.granted = true;
+        expect(await ask.shouldExplain(_tecnico), isFalse);
 
-      notifications.granted = false;
-      await settings.setEnabled(false);
-      expect(await ask.shouldExplain(_tecnico), isFalse);
-    });
+        notifications.granted = false;
+        await settings.setEnabled(false);
+        expect(await ask.shouldExplain(_tecnico), isFalse);
+      },
+    );
 
     test('"agora não" também marca como perguntado', () async {
       await ask.decline();
@@ -194,6 +202,53 @@ void main() {
     });
   });
 
+  group('relógio do agendador', () {
+    final day = DateTime(2026, 12, 1);
+
+    RefreshReminders withoutClock() => RefreshReminders(
+      orders,
+      GetNotificationsEnabled(settings),
+      notifications,
+    );
+
+    setUp(() {
+      orders = FakeAgendaRepository([agendaItem(id: 'minha', date: day)]);
+    });
+
+    test('às 7h30 do dia da ordem, o lembrete das 8h é montado', () async {
+      notifications.nowValue = DateTime(2026, 12, 1, 7, 30);
+
+      await withoutClock()(_tecnico);
+
+      expect(
+        notifications.scheduled!.map((r) => r.at),
+        contains(DateTime(2026, 12, 1, 8)),
+      );
+    });
+
+    test('às 8h30 do dia da ordem, o lembrete das 8h não é montado', () async {
+      notifications.nowValue = DateTime(2026, 12, 1, 8, 30);
+
+      await withoutClock()(_tecnico);
+
+      expect(notifications.scheduled, isEmpty);
+    });
+
+    test(
+      'o lembrete de teste fica `delay` depois do now() do agendador',
+      () async {
+        notifications.nowValue = DateTime(2026, 12, 1, 7, 30);
+
+        final at = await ScheduleTestReminder(notifications)(
+          delay: const Duration(seconds: 30),
+        );
+
+        expect(at, DateTime(2026, 12, 1, 7, 30, 30));
+        expect(notifications.tests.single.at, at);
+      },
+    );
+  });
+
   test('ScheduleTestReminder agenda daqui a 10 s, com id próprio', () async {
     final at = await ScheduleTestReminder(notifications, clock: () => now)();
 
@@ -214,7 +269,9 @@ void main() {
       expect(ReminderPayload.encode(order), 'order|o1|e1');
       expect(ReminderPayload.decode('order|o1|e1'), order);
       expect(
-        ReminderPayload.decode(ReminderPayload.encode(const OverdueOrdersTarget())),
+        ReminderPayload.decode(
+          ReminderPayload.encode(const OverdueOrdersTarget()),
+        ),
         const OverdueOrdersTarget(),
       );
     });

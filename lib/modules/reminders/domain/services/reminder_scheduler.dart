@@ -18,6 +18,12 @@ abstract interface class ReminderScheduler {
 
   /// O lembrete que abriu o app, se foi isso. Devolve um valor uma vez só.
   Future<ReminderTarget?> takeLaunchTarget();
+
+  /// A hora atual no fuso em que os lembretes são agendados, como `DateTime`
+  /// simples com os mesmos campos (sem fuso). As regras e o agendamento usam
+  /// esse mesmo relógio de parede (Recife), então o filtro "no futuro" não
+  /// depende do fuso do aparelho.
+  Future<DateTime> now();
 }
 
 /// Permissão de notificações do sistema (Android 13+ e iOS).
