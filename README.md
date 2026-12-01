@@ -71,21 +71,23 @@ Legenda: ✅ implementado · 🚧 parcial · ⬜ não iniciado (situação na br
 |---|---|:---:|
 | RF01 | Login com e-mail e senha ou com Google, abrindo a sessão conforme o perfil do usuário | ✅ |
 | RF02 | Recuperação de senha por e-mail | ✅ |
-| RF03 | Exibir um painel resumido com manutenções pendentes, atrasadas e concluídas, próximas visitas e o estado da sincronização | ⬜ |
-| RF04 | Listar as lojas com busca e filtro, mostrando a cada perfil apenas as suas | ⬜ |
-| RF05 | Exibir os dados da loja, o mapa com o endereço e a lista de equipamentos | ⬜ |
-| RF06 | Exibir informações, status e histórico de manutenção de cada equipamento | ⬜ |
+| RF03 | Exibir um painel resumido com manutenções pendentes, atrasadas e concluídas, próximas visitas e o estado da sincronização | ✅ |
+| RF04 | Listar as lojas com busca e filtro, mostrando a cada perfil apenas as suas | ✅ |
+| RF05 | Exibir os dados da loja, o mapa com o endereço e a lista de equipamentos | ✅ |
+| RF06 | Exibir informações, status e histórico de manutenção de cada equipamento | ✅ |
 | RF07 | Abrir um chamado de manutenção corretiva, com descrição e fotos, a partir do equipamento | ⬜ |
 | RF08 | Ler QR Codes com a câmera e tratar o código lido: loja (check-in e check-out) ou equipamento | ✅ |
 | RF09 | Registrar o check-in e o check-out do técnico na loja, com data e hora, pela leitura do QR Code da loja | ✅ |
-| RF10 | Consultar a agenda de manutenções preventivas e corretivas, com filtros por status e período | ⬜ |
-| RF11 | Registrar a execução de uma manutenção: checklist, observações e fotos | ⬜ |
-| RF12 | Coletar a assinatura digital do responsável da loja ao concluir o serviço e gerar o comprovante em PDF | ⬜ |
+| RF10 | Consultar a agenda de manutenções preventivas e corretivas, com filtros por status e período | ✅ |
+| RF11 | Registrar a execução de uma manutenção: checklist, observações e fotos | ✅ |
+| RF12 | Coletar a assinatura digital do responsável da loja ao concluir o serviço e gerar o comprovante em PDF | 🚧 |
 | RF13 | Gerar e imprimir os QR Codes das lojas e dos equipamentos (somente gestor) | 🚧 |
-| RF14 | Funcionar offline para consulta e registro, com sincronização automática ao reconectar | 🚧 |
-| RF15 | Exibir notificações de manutenções próximas do vencimento | ⬜ |
-| RF16 | Controlar o acesso por perfil (técnico, gestor e lojista), exibindo apenas o que cada um pode fazer | 🚧 |
-| RF17 | Gerenciar o perfil e as configurações do usuário, incluindo sincronização, notificações e saída da conta | ⬜ |
+| RF14 | Funcionar offline para consulta e registro, com sincronização automática ao reconectar | ✅ |
+| RF15 | Exibir notificações de manutenções próximas do vencimento | ✅ |
+| RF16 | Controlar o acesso por perfil (técnico, gestor e lojista), exibindo apenas o que cada um pode fazer | ✅ |
+| RF17 | Gerenciar o perfil e as configurações do usuário, incluindo sincronização, notificações e saída da conta | ✅ |
+
+O que falta em cada 🚧 e ⬜ está em [Pendências](#pendências).
 
 ## Requisitos não funcionais
 
@@ -107,18 +109,25 @@ O aplicativo prevê **12 telas**, cada uma com função própria.
 |---|---|---|---|:---:|
 | 1 | Login | Autenticar com e-mail e senha ou Google e abrir a sessão conforme o perfil | Todos | ✅ |
 | 2 | Recuperar senha | Pedir o envio do e-mail de redefinição | Todos | ✅ |
-| 3 | Painel | Resumir pendentes, atrasadas e concluídas, listar as próximas visitas e mostrar o estado da sincronização | Técnico e gestor | 🚧 |
-| 4 | Lojas | Listar as lojas, com busca e filtro | Técnico, gestor e lojista (cada um vê só as suas) | ⬜ |
-| 5 | Detalhes da loja | Mostrar dados e mapa, listar os equipamentos e iniciar o check-in lendo o QR da loja | Técnico, gestor e lojista | ⬜ |
-| 6 | Detalhes do equipamento | Mostrar informações, status e histórico, e permitir abrir um chamado corretivo | Técnico, gestor e lojista | ⬜ |
+| 3 | Painel | Resumir pendentes, atrasadas e concluídas, listar as próximas visitas e mostrar o estado da sincronização | Técnico e gestor | ✅ |
+| 4 | Lojas | Listar as lojas, com busca e filtro | Técnico, gestor e lojista (cada um vê só as suas) | ✅ |
+| 5 | Detalhes da loja | Mostrar dados e mapa, listar os equipamentos e iniciar o check-in lendo o QR da loja | Técnico, gestor e lojista | ✅ |
+| 6 | Detalhes do equipamento | Mostrar informações, status e histórico, e permitir abrir um chamado corretivo | Técnico, gestor e lojista | 🚧 |
 | 7 | Leitor de QR Code | Abrir a câmera e tratar o código lido: loja (check-in e check-out) ou equipamento | Técnico e lojista | ✅ |
-| 8 | Agenda | Listar manutenções preventivas e corretivas, com filtro por status e período | Técnico e gestor | ⬜ |
-| 9 | Registro de manutenção | Preencher checklist, observações e fotos e concluir o serviço | Técnico | ⬜ |
-| 10 | Assinatura | Coletar a assinatura do responsável da loja e gerar o comprovante em PDF | Técnico (o responsável da loja assina no aparelho dele) | ⬜ |
-| 11 | Perfil e configurações | Mostrar os dados do usuário, a sincronização e as notificações, e permitir sair | Todos | ⬜ |
+| 8 | Agenda | Listar manutenções preventivas e corretivas, com filtro por status e período | Técnico e gestor | ✅ |
+| 9 | Registro de manutenção | Preencher checklist, observações e fotos e concluir o serviço | Técnico | 🚧 |
+| 10 | Assinatura | Coletar a assinatura do responsável da loja e gerar o comprovante em PDF | Técnico (o responsável da loja assina no aparelho dele) | 🚧 |
+| 11 | Perfil e configurações | Mostrar os dados do usuário, a sincronização e as notificações, e permitir sair | Todos | ✅ |
 | 12 | QR Codes | Gerar e imprimir os QR Codes das lojas e dos equipamentos | Somente gestor | 🚧 |
 
-> A tela de Painel existe hoje como página inicial provisória, usada para validar a sessão e o perfil do usuário.
+Além das 12, o app tem as telas de apoio que os fluxos pediram:
+
+- **Cadastro de loja e de equipamento** e **atribuição de técnicos e lojistas** (gestor, B29).
+- **Agendar e duplicar preventiva**, numa folha aberta pela agenda e pelo equipamento (gestor, B44).
+- **Visita**: confirmação do check-in e do check-out depois de ler o QR da loja (técnico, B33).
+- **QR Codes de uma loja**: a loja e os equipamentos dela (gestor, B47).
+
+Pendências por tela: o detalhe do equipamento ainda não abre o chamado corretivo (B34); o registro coleta a assinatura, mas ainda não conclui a ordem (B40); a assinatura ainda não gera o PDF (B41/B42); a tela de QR Codes ainda não imprime (B48).
 
 ## Tecnologias
 
@@ -132,10 +141,16 @@ O aplicativo prevê **12 telas**, cada uma com função própria.
 | **google_sign_in** | Login com Google integrado ao Supabase Auth |
 | **flutter_secure_storage** | Sessão guardada no Keychain (iOS) e no Keystore (Android) |
 | **flutter_dotenv** | Configuração por variáveis de ambiente |
-| **OpenStreetMap / flutter_map** | Mapa da loja *(previsto)* |
+| **shared_preferences** | Preferências do usuário (lembretes) |
+| **OpenStreetMap / flutter_map** | Mapa da loja |
 | **mobile_scanner / qr_flutter** | Leitura e geração de QR Codes |
-| **image_picker / signature / pdf / printing** | Fotos, assinatura, comprovante e impressão *(previsto)* |
-| **flutter_local_notifications / connectivity_plus** | Lembretes e detecção de rede *(previsto)* |
+| **image_picker / path_provider** | Fotos do serviço, guardadas no aparelho até subir |
+| **signature** | Quadro da assinatura do responsável |
+| **fl_chart** | Gráficos do painel |
+| **connectivity_plus** | Detecção de rede para o indicador de sincronização |
+| **flutter_local_notifications / timezone** | Lembretes locais de manutenção |
+| **permission_handler / package_info_plus** | Abrir as configurações do app e mostrar a versão no Perfil |
+| **pdf / printing** | Comprovante em PDF e impressão dos QR Codes *(previsto, B41/B42/B48)* |
 
 ## Arquitetura
 
@@ -144,23 +159,34 @@ O projeto segue **Clean Dart**, com as camadas `domain`, `infra`, `external` e `
 ```
 lib/
 ├── main.dart
-├── app/                    # núcleo: módulo raiz, tema, config, banco local, armazenamento seguro
-│   ├── database/           #   Drift: tabelas, DAOs e enums
+├── app/                    # núcleo: módulo raiz, tema, config e injeção
+│   ├── database/           #   Drift: tabelas, DAOs, migrações, seed do modo fake e limpeza do logout
+│   ├── di/                 #   fábricas que escolhem Supabase ou fake
 │   ├── storage/            #   sessão e preferências
+│   ├── sync/               #   outbox, baixada incremental, conflitos e envio de fotos e assinaturas
 │   └── theme/              #   cores, tipografia e tema (Lato)
-├── modules/
+├── modules/                # cada módulo com domain/, infra/, external/ e presenter/
 │   ├── auth/               # login, Google e recuperação de senha
-│   │   ├── domain/         #   entidades, casos de uso e contratos
-│   │   ├── infra/          #   repositórios e datasource fake
-│   │   ├── external/       #   Supabase e Google Sign-In
-│   │   └── presenter/      #   páginas, controllers e widgets
-│   └── home/               # página inicial provisória
+│   ├── home/               # casca com a barra por perfil e as rotas
+│   ├── dashboard/          # painel com contadores, próximas visitas e gráficos
+│   ├── stores/             # lojas: lista, detalhe com mapa, cadastro e atribuições
+│   ├── equipment/          # equipamentos: lista, detalhe, histórico e cadastro
+│   ├── agenda/             # agenda com filtros
+│   ├── orders/             # registro de manutenção, checklist, assinatura e agendamento
+│   ├── photos/             # captura das fotos do serviço
+│   ├── scanner/            # leitor de QR Code
+│   ├── visits/             # check-in e check-out
+│   ├── qr_codes/           # QR Codes das lojas e equipamentos (gestor)
+│   ├── technicians/        # técnicos de cada loja
+│   ├── sync/               # indicador de sincronização e avisos de conflito
+│   ├── reminders/          # lembretes locais
+│   └── profile/            # perfil, configurações e saída da conta
 └── shared/
-    ├── domain/             #   formato dos QR Codes (QrPayload)
-    └── presenter/widgets/  #   componentes base (botão, campo, chip, banner)
+    ├── domain/             #   formato dos QR Codes (QrPayload) e utilitários de stream
+    └── presenter/          #   componentes base (botão, campo, chip, banner) e navegação
 
-supabase/migrations/        # schema inicial: tabelas e políticas RLS
-test/                       # testes de unidade e de widget
+supabase/migrations/        # schema, RLS, triggers de conflito e de execução da ordem
+test/                       # testes de unidade, de widget e de fluxo (app inteiro com banco em memória)
 ```
 
 ## Sincronização e conflitos
@@ -177,11 +203,17 @@ Quando o mesmo registro é alterado em dois aparelhos antes de sincronizar, vale
 4. **O trabalho de campo não se perde.** Checklist, fotos, assinatura e visitas são só inserções de quem está na loja, sem edição concorrente. Numa ordem cancelada pelo gestor enquanto o técnico trabalhava offline, esses registros sobem normalmente, mas a ordem continua cancelada.
 5. **Pendência local protege o registro.** Enquanto houver item na fila para um registro, a baixada não sobrescreve a versão local.
 
-**Para quem implementa a execução da ordem (B36 em diante):** depois que o update com `status = concluida` chega ao servidor, qualquer outro update do técnico nessa ordem é recusado como conflito e descartado. Envie a conclusão junto com os últimos campos da ordem (anotações, datas) num update só, ou deixe a conclusão por último na fila.
+**Para quem implementar a conclusão da ordem (B40):** depois que o update com `status = concluida` chega ao servidor, qualquer outro update do técnico nessa ordem é recusado como conflito e descartado. Envie a conclusão junto com os últimos campos da ordem (anotações, datas) num update só, ou deixe a conclusão por último na fila.
 
 O aviso aparece no selo ("1 alteração descartada") e, ao tocar nele, o resumo lista o que foi descartado (por exemplo, "A ordem de Freezer · Loja Centro foi alterada por outra pessoa") até o usuário tocar em **Entendi**. O aviso é de quem fez a alteração: num aparelho compartilhado, outro usuário que entrar não o vê nem o dispensa.
 
 Mesclar campo a campo e escolher manualmente entre versões ficam fora do escopo: a regra do registro inteiro pode descartar um campo alterado por outra pessoa, o que é aceitável para o tamanho do projeto.
+
+**Rascunho do registro.** No registro de manutenção (B36), itens marcados e observações ficam só no banco local enquanto a tela está aberta e vão para a fila ao sair dela. A baixada não sobrescreve esse rascunho.
+
+**Assinatura.** A linha da assinatura vai pela fila, e o PNG sobe depois, com as regras das fotos. Se a linha subir, mas o PNG se perder ou for recusado, o app pede só um novo desenho, com o mesmo nome. O PNG fica guardado com o caminho relativo à pasta de documentos, que no iOS muda de lugar quando o app é atualizado.
+
+**Saída da conta.** O aparelho pode ser compartilhado, então sair apaga o banco local e os arquivos do usuário. Antes, o Perfil conta o que ainda não subiu (fila, fotos, assinaturas e rascunhos) e oferece **Sincronizar e sair**. O que o servidor recusou aparece separado, sem pedir para conferir a conexão. Se a limpeza falhar, ela é refeita na próxima abertura do app.
 
 ## Lembretes de manutenção
 
@@ -267,11 +299,12 @@ cp .env.example .env
 | `SUPABASE_URL` | URL do projeto no Supabase |
 | `SUPABASE_PUBLISHABLE_KEY` | Chave **publicável** (nunca use a `service_role`) |
 | `USE_FAKE_AUTH` | `true` usa login em memória, sem Supabase |
+| `PASSWORD_RESET_REDIRECT_URL` | Deep link da tela de nova senha; o mesmo valor vai em *Authentication > URL Configuration > Redirect URLs* |
 | `GOOGLE_WEB_CLIENT_ID` | Client ID OAuth "Aplicativo da Web"; vazio desativa o login com Google |
 
-> **Sem backend?** Use `USE_FAKE_AUTH=true` e entre com `tecnico@kym.test`, `gestor@kym.test` ou `lojista@kym.test` (senha `kym12345`).
+> **Sem backend?** Use `USE_FAKE_AUTH=true` e entre com `tecnico@kym.test`, `gestor@kym.test` ou `lojista@kym.test` (senha `kym12345`). O app abre com lojas, equipamentos e ordens de exemplo, e não sincroniza.
 
-**4. (Com Supabase)** Aplique `supabase/migrations/20261029000000_schema_inicial.sql` no projeto e habilite o provedor Google em *Authentication > Providers*.
+**4. (Com Supabase)** Aplique todas as migrações de `supabase/migrations/`, na ordem dos nomes (`supabase db push` faz isso), e habilite o provedor Google em *Authentication > Providers*. As migrações criam as tabelas, as políticas RLS, o bucket privado `order-files` e os triggers que protegem ordens encerradas e a execução da ordem.
 
 **5. Execute**
 
@@ -285,6 +318,8 @@ flutter run
 flutter analyze
 flutter test
 ```
+
+O CI roda `flutter analyze` e todos os testes a cada push e PR. A suíte tem mais de 1.600 testes, incluindo fluxos do app inteiro (login, lojas, registro, assinatura, sincronização e saída da conta) com o banco em memória e o Supabase falso.
 
 O login com Google está disponível no Android; em depuração ele depende da keystore de debug compartilhada pelo grupo.
 
@@ -319,6 +354,18 @@ O projeto está **em desenvolvimento**, em 3 sprints de 15 dias (19/10 a 02/12/2
 | 1 | 19/10 a 02/11 | Base do app: escopo, Supabase, tema, login (e-mail e Google), recuperação de senha, banco local |
 | 2 | 03/11 a 17/11 | Dados e consulta: lojas, equipamentos, agenda, controle por perfil, leitor de QR Code e chamado corretivo |
 | 3 | 18/11 a 02/12 | Campo e fechamento: registro de manutenção, assinatura e PDF, QR Codes, sincronização, notificações, painel, perfil e entrega final |
+
+### Pendências
+
+| Issue | O que falta |
+|---|---|
+| B34 / B35 | Chamado corretivo aberto pelo lojista pelo QR e a triagem pelo gestor (RF07) |
+| B37 | Modelos de checklist por tipo de equipamento (hoje o modelo é genérico) |
+| B40 | Concluir a ordem: hoje o técnico coleta a assinatura, mas a ordem continua em andamento |
+| B41 / B42 | Comprovante em PDF e compartilhamento (RF12) |
+| B48 | Exportar os QR Codes para impressão (RF13) |
+| B24 / B52 | Teste offline em aparelho real e validação com um técnico ou gestor |
+| B53 | APK de release, com keystore própria e SHA-1 cadastrado para o login com Google |
 
 ## Contexto acadêmico
 
