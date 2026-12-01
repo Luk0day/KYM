@@ -263,6 +263,79 @@ void main() {
     });
   });
 
+  group('colisão de ids entre ordens', () {
+    // Força as ordens no mesmo par de ids.
+    int sameBase(String _) => 100;
+    const separate = BuildReminders();
+    final colliding = BuildReminders(orderBase: sameBase);
+    final day = DateTime(2026, 12, 1, 14);
+
+    Map<String, List<int>> idsByOrder(List<Reminder> reminders) {
+      final result = <String, List<int>>{};
+      for (final r in reminders) {
+        final target = r.target as OrderReminderTarget;
+        result.putIfAbsent(target.orderId, () => []).add(r.id);
+      }
+      return result;
+    }
+
+    test('duas ordens com o mesmo hash ficam com pares distintos', () {
+      final reminders = colliding(
+        user: _tecnico,
+        items: [agendaItem(id: 'a', date: day), agendaItem(id: 'b', date: day)],
+        now: now,
+      );
+
+      expect(idsByOrder(reminders), {
+        'a': [100, 101],
+        'b': [102, 103],
+      });
+      expect(reminders.map((r) => r.id).toSet(), hasLength(4));
+    });
+
+    test('o resultado não depende da ordem da lista', () {
+      final forward = colliding(
+        user: _tecnico,
+        items: [agendaItem(id: 'a', date: day), agendaItem(id: 'b', date: day)],
+        now: now,
+      );
+      final backward = colliding(
+        user: _tecnico,
+        items: [agendaItem(id: 'b', date: day), agendaItem(id: 'a', date: day)],
+        now: now,
+      );
+
+      expect(idsByOrder(backward), idsByOrder(forward));
+    });
+
+    test('a sondagem dá a volta na faixa das ordens', () {
+      final wrapping = BuildReminders(orderBase: (_) => (1 << 30) - 2);
+      final reminders = wrapping(
+        user: _tecnico,
+        items: [agendaItem(id: 'a', date: day), agendaItem(id: 'b', date: day)],
+        now: now,
+      );
+
+      expect(idsByOrder(reminders), {
+        'a': [(1 << 30) - 2, (1 << 30) - 1],
+        'b': [0, 1],
+      });
+    });
+
+    test('ordens sem colisão mantêm os ids de sempre', () {
+      final reminders = separate(
+        user: _tecnico,
+        items: [agendaItem(id: 'a', date: day), agendaItem(id: 'b', date: day)],
+        now: now,
+      );
+
+      expect(idsByOrder(reminders), {
+        'a': [ReminderIds.orderDayBefore('a'), ReminderIds.orderDayOf('a')],
+        'b': [ReminderIds.orderDayBefore('b'), ReminderIds.orderDayOf('b')],
+      });
+    });
+  });
+
   test('igualdade dos alvos e dos lembretes', () {
     const a = OrderReminderTarget(orderId: 'o', equipmentId: 'e');
     expect(a, const OrderReminderTarget(orderId: 'o', equipmentId: 'e'));

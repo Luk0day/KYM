@@ -20,11 +20,40 @@ class BuildReminders {
     this.hour = 8,
     this.summaryDays = 7,
     this.maxReminders = 60,
+    this.orderBase = ReminderIds.orderDayBefore,
   });
 
   final int hour;
   final int summaryDays;
   final int maxReminders;
+
+  /// Id inicial (par) do par de lembretes de uma ordem. Só os testes trocam,
+  /// para forçar colisões.
+  final int Function(String orderId) orderBase;
+
+  /// Cada ordem usa um par de ids vizinhos (base e base + 1). O hash de 29
+  /// bits pode repetir entre ordens, e aí uma sobrescreveria o lembrete da
+  /// outra. Por isso, quando o par já é de outra ordem desta montagem, sonda
+  /// o próximo (base + 2, dando a volta em 2^30) até achar um livre.
+  ///
+  /// É determinístico: as ordens entram em ordem de id, não da lista, então o
+  /// mesmo conjunto de ordens sempre gera os mesmos ids. Quem não colide
+  /// fica com o id de [ReminderIds]. A faixa de ordens fica abaixo de 2^30,
+  /// longe dos resumos do gestor e de [ReminderIds.test].
+  Map<String, int> _assignBases(Iterable<String> orderIds) {
+    const range = 1 << 30;
+    final sorted = orderIds.toSet().toList()..sort();
+    final taken = <int>{};
+    final bases = <String, int>{};
+    for (final id in sorted) {
+      var base = orderBase(id);
+      while (!taken.add(base)) {
+        base = (base + 2) % range;
+      }
+      bases[id] = base;
+    }
+    return bases;
+  }
 
   List<Reminder> call({
     required AuthenticatedUser user,
@@ -45,11 +74,23 @@ class BuildReminders {
     DateTime now,
   ) {
     final reminders = <Reminder>[];
+    final bases = _assignBases(
+      items
+          .map((item) => item.order)
+          .where(
+            (order) =>
+                order.assignedTo == userId &&
+                order.scheduledFor != null &&
+                _isOpen(order),
+          )
+          .map((order) => order.id),
+    );
     for (final item in items) {
       final order = item.order;
       final scheduled = order.scheduledFor;
       if (order.assignedTo != userId || scheduled == null) continue;
       if (!_isOpen(order)) continue;
+      final base = bases[order.id]!;
 
       final day = dateOnly(scheduled);
       final target = OrderReminderTarget(
@@ -62,7 +103,7 @@ class BuildReminders {
       if (dayBefore.isAfter(now)) {
         reminders.add(
           Reminder(
-            id: ReminderIds.orderDayBefore(order.id),
+            id: base,
             title: 'Manutenção amanhã',
             body: subject,
             at: dayBefore,
@@ -75,7 +116,7 @@ class BuildReminders {
       if (dayOf.isAfter(now)) {
         reminders.add(
           Reminder(
-            id: ReminderIds.orderDayOf(order.id),
+            id: base + 1,
             title: 'Manutenção hoje',
             body: subject,
             at: dayOf,
