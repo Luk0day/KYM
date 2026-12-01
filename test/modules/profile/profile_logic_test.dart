@@ -8,7 +8,9 @@ import 'package:kym/app/database/app_database.dart';
 import 'package:kym/app/database/drift_local_data_cleaner.dart';
 import 'package:kym/app/storage/key_value_store.dart';
 import 'package:kym/app/storage/storage_keys.dart';
+import 'package:kym/app/sync/incremental_puller.dart';
 import 'package:kym/app/sync/infra/file_stores.dart';
+import 'package:kym/app/sync/sync_service.dart';
 import 'package:kym/modules/auth/domain/entities/authenticated_user.dart';
 import 'package:kym/modules/auth/domain/entities/user_role.dart';
 import 'package:kym/modules/auth/domain/services/local_data_cleaner.dart';
@@ -27,6 +29,7 @@ import 'package:kym/modules/profile/infra/services/key_value_notification_settin
 import 'package:kym/modules/profile/presenter/controllers/profile_controller.dart';
 import 'package:kym/modules/sync/infra/services/unavailable_sync_gateway.dart';
 
+import '../../app/sync/fake_remote_sync_datasource.dart';
 import '../../support/sync_fakes.dart';
 
 class _Disk implements LocalFileStore {
@@ -147,6 +150,10 @@ void main() {
         );
       }
       disk.files.add('/f/p1.jpg');
+      await db.into(db.orphanFiles).insert(
+            OrphanFilesCompanion.insert(path: '/f/orfa.jpg'),
+          );
+      disk.files.add('/f/orfa.jpg');
       await db.outboxDao.enqueue(
         operation: OutboxOperation.insert,
         entity: OutboxEntity.photo,
@@ -172,7 +179,8 @@ void main() {
     test('apaga todas as tabelas e os arquivos das fotos', () async {
       await DriftLocalDataCleaner(db, disk).clearAll();
 
-      expect(disk.deleted, ['/f/p1.jpg']);
+      expect(disk.deleted, ['/f/p1.jpg', '/f/orfa.jpg']);
+      expect(disk.files, isEmpty);
       for (final TableInfo<Table, dynamic> table in [
         db.stores,
         db.equipments,
@@ -181,6 +189,7 @@ void main() {
         db.outbox,
         db.syncState,
         db.syncConflicts,
+        db.orphanFiles,
       ]) {
         expect(await rows(table), 0, reason: table.actualTableName);
       }
@@ -192,6 +201,79 @@ void main() {
       await DriftLocalDataCleaner(db, disk).clearAll();
 
       expect(await rows(db.photos), 0);
+    });
+  });
+
+  group('DriftLocalDataCleaner com sincronização', () {
+    test('espera a rodada em andamento e depois deixa o serviço livre',
+        () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final remote = FakeRemoteSyncDataSource();
+      addTearDown(remote.sessionController.close);
+      final now = DateTime(2026, 11, 29, 10);
+      await db.storesDao.upsert(
+        StoresCompanion.insert(id: 's1', name: 'Loja', qrToken: 'q1'),
+      );
+      await db.equipmentsDao.upsert(
+        EquipmentsCompanion.insert(
+          id: 'e1',
+          storeId: 's1',
+          name: 'Freezer',
+          qrToken: 'q2',
+        ),
+      );
+      await db.maintenanceOrdersDao.upsert(
+        MaintenanceOrdersCompanion.insert(
+          id: 'o1',
+          equipmentId: 'e1',
+          storeId: 's1',
+          type: OrderType.corretiva,
+        ),
+      );
+      await db.outboxDao.enqueue(
+        operation: OutboxOperation.insert,
+        entity: OutboxEntity.maintenanceOrder,
+        entityId: 'o1',
+        userId: 'u1',
+        payload: {
+          'id': 'o1',
+          'equipment_id': 'e1',
+          'store_id': 's1',
+          'type': 'corretiva',
+        },
+      );
+      final service = SyncService(
+        outbox: db.outboxDao,
+        remote: remote,
+        puller: IncrementalPuller(db: db, remote: remote, clock: () => now),
+        clock: () => now,
+      );
+      addTearDown(service.dispose);
+      final gate = Completer<void>();
+      remote.onPush = (_) => gate.future;
+
+      final round = service.sync();
+      await pumpEventQueue();
+      var cleaned = false;
+      final cleaning = DriftLocalDataCleaner(db, _Disk(), sync: service)
+          .clearAll()
+          .then((_) => cleaned = true);
+      await pumpEventQueue();
+
+      expect(cleaned, isFalse);
+      expect(await db.select(db.stores).get(), isNotEmpty);
+
+      gate.complete();
+      await cleaning;
+      await round;
+
+      expect(cleaned, isTrue);
+      expect(await db.select(db.stores).get(), isEmpty);
+      expect(await db.select(db.maintenanceOrders).get(), isEmpty);
+      expect(await db.select(db.outbox).get(), isEmpty);
+      expect(await db.select(db.syncState).get(), isEmpty);
+      expect(service.isPaused, isFalse);
     });
   });
 

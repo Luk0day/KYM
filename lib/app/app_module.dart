@@ -209,6 +209,7 @@ class AppModule extends Module {
               : () => DriftLocalDataCleaner(
                     inject<AppDatabase>(),
                     const IoLocalFileStore(),
+                    sync: inject<SyncService>(),
                   ),
         ),
       )

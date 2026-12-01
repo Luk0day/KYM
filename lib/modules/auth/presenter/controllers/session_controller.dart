@@ -51,8 +51,8 @@ class SessionController extends ChangeNotifier {
     } catch (_) {
       // Mesmo que falhe no servidor, a sessão local é encerrada.
     }
-    // Depois do signOut: sem sessão, a sincronização não envia nem baixa
-    // mais nada enquanto o banco é limpo.
+    // Depois do signOut: a limpeza pausa a sincronização e espera a rodada em
+    // andamento terminar antes de apagar o banco.
     try {
       await _clearLocalData?.call();
     } catch (error, stack) {
