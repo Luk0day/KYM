@@ -23,6 +23,7 @@ import '../modules/stores/infra/repositories/store_repository_impl.dart';
 import '../modules/stores/stores_module.dart';
 import '../modules/sync/domain/services/connectivity_monitor.dart';
 import '../modules/sync/domain/services/sync_gateway.dart';
+import '../modules/sync/domain/usecases/dismiss_sync_conflicts.dart';
 import '../modules/sync/domain/usecases/retry_sync.dart';
 import '../modules/sync/domain/usecases/sync_on_reconnect.dart';
 import '../modules/sync/domain/usecases/watch_sync_status.dart';
@@ -40,6 +41,7 @@ import 'database/daos/maintenance_orders_dao.dart';
 import 'database/daos/outbox_dao.dart';
 import 'database/daos/photos_dao.dart';
 import 'database/daos/stores_dao.dart';
+import 'database/daos/sync_conflicts_dao.dart';
 import 'storage/key_value_store.dart';
 import 'sync/sync_service.dart';
 
@@ -97,7 +99,8 @@ class AppModule extends Module {
         // Indicador de sync (B21): estado global, um só no app.
         ..addLazySingleton<ConnectivityMonitor>(connectivityMonitorFactory)
         ..addLazySingleton<SyncGateway>(
-          (OutboxDao outbox) => SyncGatewayImpl(outbox, sync),
+          (OutboxDao outbox, SyncConflictsDao conflicts) =>
+              SyncGatewayImpl(outbox, sync, conflicts),
         )
         ..addLazySingleton<WatchSyncStatus>(
           (ConnectivityMonitor monitor, SyncGateway gateway) =>
@@ -108,9 +111,20 @@ class AppModule extends Module {
               SyncOnReconnect(monitor, gateway),
         )
         ..addLazySingleton<RetrySync>(RetrySync.new)
+        ..addLazySingleton<DismissSyncConflicts>(DismissSyncConflicts.new)
         ..addLazySingleton<SyncStatusController>(
-          (WatchSyncStatus watch, SyncOnReconnect reconnect, RetrySync retry) =>
-              SyncStatusController(watch, reconnect, retry),
+          (
+            WatchSyncStatus watch,
+            SyncOnReconnect reconnect,
+            RetrySync retry,
+            DismissSyncConflicts dismiss,
+          ) =>
+              SyncStatusController(
+                watch,
+                reconnect,
+                retry,
+                dismissConflicts: dismiss,
+              ),
         );
     } else {
       // Modo fake: sem sincronização, o indicador fica neutro.
@@ -130,6 +144,9 @@ class AppModule extends Module {
       )
       ..addLazySingleton<PhotosDao>((AppDatabase db) => db.photosDao)
       ..addLazySingleton<OutboxDao>((AppDatabase db) => db.outboxDao)
+      ..addLazySingleton<SyncConflictsDao>(
+        (AppDatabase db) => db.syncConflictsDao,
+      )
       // Repositórios local-first: as telas leem sempre do Drift.
       ..addLazySingleton<StoreRepository>(StoreRepositoryImpl.new)
       ..addLazySingleton<EquipmentRepository>(EquipmentRepositoryImpl.new)

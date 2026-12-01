@@ -97,6 +97,18 @@ class SupabaseRemoteSyncDataSource implements RemoteSyncDataSource {
         // O RLS não dá erro numa atualização bloqueada: só não altera nada.
         // Pedir a linha de volta é o jeito de perceber isso.
         final rows = await table.update(changes).eq('id', op.id).select('id');
+        if (rows.isEmpty && op.table == 'maintenance_orders') {
+          // A ordem saiu do alcance de quem a alterava offline: o gestor a
+          // reatribuiu (a RLS passa a esconder a linha) ou a apagou. Tentar de
+          // novo não muda isso, então vale como conflito (B22): a versão do
+          // servidor vence, a baixada completa tira a ordem do aparelho e o
+          // usuário é avisado.
+          throw const SyncConflictException(
+            'a ordem não está mais disponível para este usuário '
+            '(reatribuída ou apagada)',
+            unreachable: true,
+          );
+        }
         if (rows.isEmpty) {
           throw SyncServerException(
             'nenhuma linha de ${op.table} foi atualizada (registro '
@@ -125,6 +137,9 @@ SyncException classifySyncError(Object error) {
     // Sessão expirada com o app muito tempo offline: o supabase_flutter
     // renova ao reconectar, então vale tentar de novo depois.
     AuthException(:final message) => SyncNetworkException(message),
+    PostgrestException(:final code, :final message)
+        when code == SyncConflictException.conflictCode =>
+      SyncConflictException(message),
     PostgrestException(:final code, :final message) => _isTransient(code)
         ? SyncNetworkException(message)
         : SyncServerException(message, code: code),

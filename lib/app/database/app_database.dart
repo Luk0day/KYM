@@ -7,6 +7,7 @@ import 'daos/outbox_dao.dart';
 import 'daos/photos_dao.dart';
 import 'daos/pull_dao.dart';
 import 'daos/stores_dao.dart';
+import 'daos/sync_conflicts_dao.dart';
 import 'enums.dart';
 import 'tables.dart';
 
@@ -15,7 +16,15 @@ export 'enums.dart';
 part 'app_database.g.dart';
 
 @DriftDatabase(
-  tables: [Stores, Equipments, MaintenanceOrders, Photos, Outbox, SyncState],
+  tables: [
+    Stores,
+    Equipments,
+    MaintenanceOrders,
+    Photos,
+    Outbox,
+    SyncState,
+    SyncConflicts,
+  ],
   daos: [
     StoresDao,
     EquipmentsDao,
@@ -23,6 +32,7 @@ part 'app_database.g.dart';
     PhotosDao,
     OutboxDao,
     PullDao,
+    SyncConflictsDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -33,7 +43,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -52,6 +62,10 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(stores, stores.updatedAt);
             await m.addColumn(equipments, equipments.updatedAt);
             await m.createTable(syncState);
+          }
+          if (from < 4) {
+            // B22: avisos de alterações descartadas por conflito.
+            await m.createTable(syncConflicts);
           }
         },
         beforeOpen: (details) async {
