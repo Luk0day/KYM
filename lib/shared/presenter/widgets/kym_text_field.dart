@@ -21,6 +21,8 @@ class KymTextField extends StatelessWidget {
     this.validator,
     this.onChanged,
     this.onFieldSubmitted,
+    this.minLines,
+    this.maxLines = 1,
   });
 
   final String label;
@@ -42,6 +44,10 @@ class KymTextField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onFieldSubmitted;
 
+  /// Com mais de uma linha vira área de texto (ex.: descrição da ordem).
+  final int? minLines;
+  final int? maxLines;
+
   @override
   Widget build(BuildContext context) {
     final placeholder = hintText ?? (hideLabel ? label : null);
@@ -58,6 +64,8 @@ class KymTextField extends StatelessWidget {
       validator: validator,
       onChanged: onChanged,
       onFieldSubmitted: onFieldSubmitted,
+      minLines: minLines,
+      maxLines: obscureText ? 1 : maxLines,
       decoration: InputDecoration(
         hintText: hideLabel ? null : placeholder,
         // Sem rótulo visual, o nome vem do Semantics abaixo; o placeholder fica
