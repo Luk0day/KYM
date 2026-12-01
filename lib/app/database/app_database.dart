@@ -9,6 +9,7 @@ import 'daos/photos_dao.dart';
 import 'daos/pull_dao.dart';
 import 'daos/stores_dao.dart';
 import 'daos/sync_conflicts_dao.dart';
+import 'daos/visits_dao.dart';
 import 'enums.dart';
 import 'tables.dart';
 
@@ -22,6 +23,7 @@ part 'app_database.g.dart';
     Equipments,
     MaintenanceOrders,
     Photos,
+    Visits,
     Outbox,
     SyncState,
     SyncConflicts,
@@ -37,6 +39,7 @@ part 'app_database.g.dart';
     PullDao,
     SyncConflictsDao,
     ChecklistItemsDao,
+    VisitsDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -67,7 +70,7 @@ class AppDatabase extends _$AppDatabase {
       ];
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -114,6 +117,11 @@ class AppDatabase extends _$AppDatabase {
                 maintenanceOrders.notesPendingPush,
               );
             }
+          }
+          if (from < 8) {
+            // B33: visitas (check-in e check-out).
+            await m.createTable(visits);
+            await m.createIndex(visitsStoreTechnicianIdx);
           }
         },
         beforeOpen: (details) async {

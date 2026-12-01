@@ -6,9 +6,13 @@ import '../../../../shared/presenter/widgets/kym_back_link.dart';
 import '../../../../shared/presenter/widgets/kym_banner.dart';
 import '../../../../shared/presenter/widgets/kym_button.dart';
 import '../../../../shared/presenter/widgets/kym_chip.dart';
+import '../../../../shared/presenter/widgets/kym_in_service_badge.dart';
 import '../../../equipment/domain/entities/equipment.dart';
 import '../../../equipment/presenter/controllers/equipment_list_controller.dart';
 import '../../../equipment/presenter/widgets/equipment_list.dart';
+import '../../../visits/domain/services/visit_clock.dart';
+import '../../../visits/presenter/controllers/current_visit_controller.dart';
+import '../../../visits/presenter/utils/visit_time.dart';
 import '../../domain/entities/store.dart';
 import '../controllers/store_detail_controller.dart';
 import '../widgets/store_map.dart';
@@ -19,6 +23,7 @@ const String storeNotFoundMessage =
 const String storeLoadErrorMessage =
     'Não foi possível carregar a loja. Tente novamente.';
 const String checkInLabel = 'Fazer check-in (ler QR da loja)';
+const String checkOutLabel = 'Fazer check-out';
 
 /// Aviso ao gestor de que a loja não sobe (B29).
 String storeCodeRejectedBanner(String? code) =>
@@ -26,7 +31,7 @@ String storeCodeRejectedBanner(String? code) =>
     'é de outra loja no servidor. Toque em Editar loja e troque o código.';
 
 /// Tela 5 (Figma): voltar, nome e endereço, mapa, equipamentos (B27) e o
-/// botão de check-in fixo no rodapé (B33).
+/// botão de check-in ou check-out fixo no rodapé (B33).
 class StoreDetailPage extends StatefulWidget {
   const StoreDetailPage({
     super.key,
@@ -36,7 +41,10 @@ class StoreDetailPage extends StatefulWidget {
     required this.onBack,
     required this.onEquipmentSelected,
     this.canCheckIn = false,
+    this.visitController,
+    this.onCheckOut,
     this.onCheckIn,
+    this.visitClock = const VisitClock(),
     this.onEdit,
     this.onManageAssignments,
     this.onAddEquipment,
@@ -51,8 +59,16 @@ class StoreDetailPage extends StatefulWidget {
   /// Só o técnico vê o botão de check-in (B15).
   final bool canCheckIn;
 
-  /// `null` deixa o botão desabilitado até a B33 existir.
+  /// Abre o leitor para o check-in.
   final VoidCallback? onCheckIn;
+
+  /// Visita aberta do técnico: troca o botão por check-out e mostra o selo.
+  final CurrentVisitController? visitController;
+
+  final VoidCallback? onCheckOut;
+
+  /// Diz se o selo mostra só a hora (hoje) ou também a data.
+  final VisitClock visitClock;
 
   /// Ações do gestor (B29). Nulas escondem os botões.
   final VoidCallback? onEdit;
@@ -108,14 +124,12 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
                     onManageAssignments: widget.onManageAssignments,
                   ),
                 if (ready && widget.canCheckIn)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                    child: KymButton(
-                      label: checkInLabel,
-                      leading: const Icon(Icons.qr_code_scanner, size: 20),
-                      // TODO(B33): abrir o leitor para check-in/check-out.
-                      onPressed: widget.onCheckIn,
-                    ),
+                  _VisitFooter(
+                    storeId: store.id,
+                    visitController: widget.visitController,
+                    onCheckIn: widget.onCheckIn,
+                    onCheckOut: widget.onCheckOut,
+                    clock: widget.visitClock,
                   ),
               ],
             );
@@ -148,6 +162,67 @@ class _StoreDetailPageState extends State<StoreDetailPage> {
       onAddEquipment: widget.onAddEquipment,
     ),
   };
+}
+
+/// Rodapé do técnico (B33): check-in pelo leitor ou, com visita aberta nesta
+/// loja, o selo "Em atendimento" e o check-out.
+class _VisitFooter extends StatelessWidget {
+  const _VisitFooter({
+    required this.storeId,
+    required this.visitController,
+    required this.onCheckIn,
+    required this.onCheckOut,
+    required this.clock,
+  });
+
+  final String storeId;
+  final CurrentVisitController? visitController;
+  final VoidCallback? onCheckIn;
+  final VoidCallback? onCheckOut;
+  final VisitClock clock;
+
+  Widget _build(BuildContext context) {
+    final open = visitController?.openAt(storeId);
+    if (open == null) {
+      return KymButton(
+        label: checkInLabel,
+        leading: const Icon(Icons.qr_code_scanner, size: 20),
+        onPressed: onCheckIn,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: KymInServiceBadge(
+            since: visitTime(open.checkedInAt, clock.now()),
+          ),
+        ),
+        const SizedBox(height: 10),
+        KymButton(
+          label: checkOutLabel,
+          leading: const Icon(Icons.logout_rounded, size: 20),
+          onPressed: onCheckOut,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = visitController;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+      child: controller == null
+          ? _build(context)
+          : ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => _build(context),
+            ),
+    );
+  }
 }
 
 String? storeAddressLine(Store store) {

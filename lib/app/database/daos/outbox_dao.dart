@@ -362,6 +362,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       OutboxEntity.photo => (db.update(db.photos)
             ..where((t) => t.id.equals(id)))
           .write(PhotosCompanion(syncedAt: Value(at))),
+      OutboxEntity.visit => (db.update(db.visits)
+            ..where((t) => t.id.equals(id)))
+          .write(VisitsCompanion(syncedAt: Value(at))),
       OutboxEntity.checklistItem => (db.update(db.checklistItems)
             ..where((t) => t.id.equals(id)))
           .write(ChecklistItemsCompanion(syncedAt: Value(at))),

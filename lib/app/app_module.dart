@@ -40,6 +40,10 @@ import '../modules/technicians/domain/usecases/list_store_technicians.dart';
 import '../modules/technicians/infra/datasources/fake_technician_datasource.dart';
 import '../modules/technicians/infra/datasources/technician_datasource.dart';
 import '../modules/technicians/infra/repositories/technician_repository_impl.dart';
+import '../modules/visits/domain/repositories/visit_repository.dart';
+import '../modules/visits/domain/services/visit_clock.dart';
+import '../modules/visits/infra/repositories/visit_repository_impl.dart';
+import '../modules/visits/visits_module.dart';
 import 'database/app_database.dart';
 import 'database/daos/checklist_items_dao.dart';
 import 'database/daos/equipments_dao.dart';
@@ -66,6 +70,7 @@ class AppModule extends Module {
     this.storeAssignmentDataSourceFactory,
     this.storeCodeDataSourceFactory,
     TechnicianDataSource Function()? technicianDataSourceFactory,
+    this.visitClock = const VisitClock(),
     this.showGoogleSignIn = true,
     ConnectivityMonitor Function()? connectivityMonitorFactory,
   }) : databaseFactory = databaseFactory ?? AppDatabase.new,
@@ -104,6 +109,9 @@ class AppModule extends Module {
 
   /// Lista de técnicos por loja (B44), lida online do Supabase.
   final TechnicianDataSource Function() technicianDataSourceFactory;
+
+  /// Hora do check-in e do check-out; os testes fixam.
+  final VisitClock visitClock;
 
   /// Some no iOS enquanto o Google Sign-In nativo não estiver configurado.
   final bool showGoogleSignIn;
@@ -174,6 +182,10 @@ class AppModule extends Module {
       // Repositórios local-first: as telas leem sempre do Drift.
       ..addLazySingleton<StoreRepository>(StoreRepositoryImpl.new)
       ..addLazySingleton<EquipmentRepository>(EquipmentRepositoryImpl.new)
+      ..addLazySingleton<VisitRepository>(
+        (AppDatabase db) =>
+            VisitRepositoryImpl(db, idGenerator: () => const Uuid().v4()),
+      )
       ..addLazySingleton<OrderRepository>(
         (AppDatabase db) =>
             OrderRepositoryImpl(db, idGenerator: () => const Uuid().v4()),
@@ -208,6 +220,7 @@ class AppModule extends Module {
       )
       ..module(PhotosModule(captureFactory: photoCaptureFactory))
       ..module(QrCodesModule())
+      ..module(VisitsModule(clock: visitClock))
       ..module(ScannerModule(cameraBuilder: scannerCameraBuilder));
   }
 }

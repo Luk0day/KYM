@@ -524,6 +524,16 @@ void main() {
       expect(await labelOf(OutboxEntity.store, 's1'), 'Loja Centro');
       expect(await labelOf(OutboxEntity.equipment, 'e1'), 'Freezer e1');
       expect(await labelOf(OutboxEntity.maintenanceOrder, 'nada'), isNull);
+      await db.visitsDao.insertVisit(
+        VisitsCompanion.insert(
+          id: 'v1',
+          storeId: 's1',
+          technicianId: 't1',
+          checkedInAt: DateTime(2026, 11, 30, 9),
+        ),
+      );
+      expect(await labelOf(OutboxEntity.visit, 'v1'), 'Loja Centro');
+      expect(await labelOf(OutboxEntity.visit, 'nada'), isNull);
     });
   });
 }

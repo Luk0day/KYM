@@ -85,6 +85,7 @@ class SyncGatewayImpl implements SyncGateway {
           OutboxEntity.storeAssignment => ConflictSubject.store,
           OutboxEntity.equipment => ConflictSubject.equipment,
           OutboxEntity.photo => ConflictSubject.photo,
+          OutboxEntity.visit => ConflictSubject.visit,
           // Item do checklist (B36): faz parte do registro da ordem.
           OutboxEntity.checklistItem => ConflictSubject.order,
         },

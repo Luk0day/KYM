@@ -33,6 +33,7 @@ void main() {
         'maintenance_orders',
       );
       expect(OutboxMapper.tableFor(OutboxEntity.photo), 'photos');
+      expect(OutboxMapper.tableFor(OutboxEntity.visit), 'visits');
       expect(
         OutboxMapper.tableFor(OutboxEntity.storeAssignment),
         'store_assignments',

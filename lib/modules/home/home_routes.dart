@@ -11,6 +11,8 @@ abstract final class HomeRoutes {
   static const String perfilPath = '/perfil';
   static const String lojaPath = '/lojas/:id';
   static const String equipamentoPath = '/equipamentos/:id';
+  static const String visitaCheckInPath = '/visitas/:id/check-in';
+  static const String visitaCheckOutPath = '/visitas/:id/check-out';
   static const String registroPath = '/ordens/:id/registro';
   static const String qrCodesLojaPath = '/qr-codes/:id';
 
@@ -47,6 +49,17 @@ abstract final class HomeRoutes {
 
   /// QR Codes de uma loja (gestor), por cima da casca.
   static String qrCodesLoja(String id) => '$qrCodes/$id';
+
+  /// Visita do técnico na loja [storeId] (B33), só pela leitura do QR: faz o
+  /// check-in.
+  static String visitaCheckIn(String storeId) =>
+      '$root/visitas/$storeId/check-in';
+
+  /// Check-out da visita aberta na loja [storeId] (B33). Nunca faz check-in.
+  static String visitaCheckOut(String storeId) =>
+      '$root/visitas/$storeId/check-out';
+
+  static bool isVisita(String path) => path.startsWith('$root/visitas/');
 
   static String of(AppDestination destination) => switch (destination) {
     AppDestination.painel => painel,

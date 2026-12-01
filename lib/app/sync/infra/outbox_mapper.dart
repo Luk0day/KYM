@@ -77,6 +77,7 @@ class OutboxMapper {
         OutboxEntity.equipment => 'equipment',
         OutboxEntity.maintenanceOrder => 'maintenance_orders',
         OutboxEntity.photo => 'photos',
+        OutboxEntity.visit => 'visits',
         OutboxEntity.checklistItem => 'checklist_items',
         OutboxEntity.storeAssignment => 'store_assignments',
       };

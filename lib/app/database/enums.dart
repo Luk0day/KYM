@@ -71,6 +71,7 @@ enum OutboxEntity {
   equipment,
   maintenanceOrder,
   photo,
+  visit,
   storeAssignment,
   checklistItem,
 }

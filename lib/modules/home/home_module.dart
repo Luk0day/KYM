@@ -36,6 +36,7 @@ import '../qr_codes/presenter/controllers/qr_stores_controller.dart';
 import '../qr_codes/presenter/controllers/store_qr_codes_controller.dart';
 import '../qr_codes/presenter/pages/qr_codes_page.dart';
 import '../qr_codes/presenter/pages/store_qr_codes_page.dart';
+import '../scanner/scanner_routes.dart';
 import '../stores/domain/repositories/store_repository.dart';
 import '../stores/domain/usecases/watch_store_code_rejected.dart';
 import '../stores/domain/usecases/watch_store_detail.dart';
@@ -53,6 +54,11 @@ import '../scanner/domain/usecases/open_app_settings.dart';
 import '../sync/presenter/controllers/sync_status_controller.dart';
 import '../sync/presenter/widgets/sync_status_badge.dart';
 import '../technicians/domain/usecases/list_store_technicians.dart';
+import '../visits/domain/services/visit_clock.dart';
+import '../visits/domain/usecases/visit_usecases.dart';
+import '../visits/presenter/controllers/current_visit_controller.dart';
+import '../visits/presenter/controllers/store_visit_controller.dart';
+import '../visits/presenter/pages/store_visit_page.dart';
 import 'home_routes.dart';
 import 'presenter/pages/shell_page.dart';
 import 'presenter/pages/tab_placeholder_page.dart';
@@ -112,6 +118,13 @@ class HomeModule extends Module {
   static String? _authGuard(RouteState state) =>
       _currentRole() == null ? AuthRoutes.login : null;
 
+  /// Check-in e check-out são só do técnico.
+  static String? _visitGuard(RouteState state) {
+    final role = _currentRole();
+    if (role == null) return AuthRoutes.login;
+    return role.canCheckIn ? null : _initialRoute(role);
+  }
+
   /// Cadastro de lojas e equipamentos (B29): só o gestor. A RLS também só
   /// aceita a escrita dele.
   static final ModularGuard _managerGuard = RoleGuard(
@@ -143,8 +156,60 @@ class HomeModule extends Module {
     return null;
   }
 
+  /// Fecha a visita e mostra os detalhes da loja. Se eles já estão embaixo (o
+  /// check-in começou lá), só volta, sem empilhar a mesma tela.
+  static void _openStore(BuildContext context, String storeId) {
+    final store = HomeRoutes.loja(storeId);
+    String? below;
+    context.popUntil((state) {
+      if (HomeRoutes.isVisita(state.uri.path)) return false;
+      below = state.uri.path;
+      return true;
+    });
+    if (below != store) context.pushNamed(store);
+  }
+
+  static void _visitRoute(
+    ModularContext c,
+    String path,
+    StoreVisitEntry entry,
+  ) => c.route(
+    path,
+    guards: [_visitGuard],
+    provide: (scoped) {
+      scoped.addChangeNotifier<StoreVisitController>(
+        (ResolveStoreVisit resolve, CheckIn checkIn, CheckOut checkOut) {
+          final user = _currentUser();
+          return StoreVisitController(
+            resolve,
+            checkIn,
+            checkOut,
+            technicianId: user.id,
+            role: user.role,
+            entry: entry,
+          );
+        },
+      );
+    },
+    child: (context, state) {
+      final storeId = state.params['id']!;
+      return StoreVisitPage(
+        storeId: storeId,
+        controller: context.read<StoreVisitController>(),
+        clock: inject<VisitClock>(),
+        onDone: () => context.pop(),
+        onOpenStore: () => _openStore(context, storeId),
+      );
+    },
+  );
+
   @override
   void register(ModularContext c) {
+    // Visita (B33): a entrada pelo QR é separada da do check-out, que nunca
+    // faz check-in.
+    _visitRoute(c, HomeRoutes.visitaCheckInPath, StoreVisitEntry.qrCode);
+    _visitRoute(c, HomeRoutes.visitaCheckOutPath, StoreVisitEntry.checkOut);
+
     c
       // Detalhe da loja (B26): por cima da casca, com voltar.
       ..route(
@@ -158,27 +223,41 @@ class HomeModule extends Module {
             )
             ..addChangeNotifier<EquipmentListController>(
               EquipmentListController.new,
+            )
+            ..addChangeNotifier<CurrentVisitController>(
+              (WatchCurrentVisit watch) => CurrentVisitController(
+                watch,
+                technicianId: (_currentRole()?.canCheckIn ?? false)
+                    ? inject<SessionController>().user?.id
+                    : null,
+              ),
             );
         },
         child: (context, state) {
-          final id = state.params['id']!;
+          final storeId = state.params['id']!;
           final manage = _canManage();
           return StoreDetailPage(
-            storeId: id,
+            storeId: storeId,
             controller: context.read<StoreDetailController>(),
             equipmentController: context.read<EquipmentListController>(),
+            visitController: context.read<CurrentVisitController>(),
             canCheckIn: _currentRole()?.canCheckIn ?? false,
             onBack: () => context.pop(),
             onEquipmentSelected: (equipment) =>
                 context.pushNamed(HomeRoutes.equipamento(equipment.id)),
+            // O check-in exige ler o QR da loja (prova de presença).
+            onCheckIn: () => context.pushNamed(ScannerRoutes.root),
+            onCheckOut: () =>
+                context.pushNamed(HomeRoutes.visitaCheckOut(storeId)),
+            visitClock: inject<VisitClock>(),
             onEdit: manage
-                ? () => context.pushNamed(HomeRoutes.editarLoja(id))
+                ? () => context.pushNamed(HomeRoutes.editarLoja(storeId))
                 : null,
             onManageAssignments: manage
-                ? () => context.pushNamed(HomeRoutes.atribuicoes(id))
+                ? () => context.pushNamed(HomeRoutes.atribuicoes(storeId))
                 : null,
             onAddEquipment: manage
-                ? () => context.pushNamed(HomeRoutes.novoEquipamento(id))
+                ? () => context.pushNamed(HomeRoutes.novoEquipamento(storeId))
                 : null,
           );
         },
