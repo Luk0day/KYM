@@ -129,6 +129,29 @@ void main() {
     expect(conflicts.single.entityId, 'o1');
     expect(conflicts.single.label, 'Freezer e1 · Loja Centro');
     expect(conflicts.single.detectedAt, now);
+    expect(conflicts.single.userId, 'u1');
+  });
+
+  test('item sem dono (anterior à v2): o aviso fica com quem está logado',
+      () async {
+    await seed();
+    remote.serverUpsert(
+      'maintenance_orders',
+      serverOrder('o1', 'e1', 's1', status: 'concluida'),
+    );
+    await db.outboxDao.enqueue(
+      userId: null,
+      operation: OutboxOperation.update,
+      entity: OutboxEntity.maintenanceOrder,
+      entityId: 'o1',
+      payload: {'status': OrderStatus.emAndamento.dbValue},
+    );
+    guardClosedOrders();
+
+    await service.sync();
+
+    final conflicts = await db.syncConflictsDao.watchActive().first;
+    expect(conflicts.single.userId, 'u1');
   });
 
   test('cancelada pelo gestor e concluída offline: fica cancelada', () async {
@@ -255,20 +278,55 @@ void main() {
     expect(await db.outboxDao.listUnsent(), isEmpty);
   });
 
+  /// O gestor passa a ordem para outro técnico: a RLS a esconde deste. O
+  /// update volta sem linhas (o datasource real traduz isso em conflito) e a
+  /// foto nova é recusada, porque o técnico perdeu o acesso à ordem.
+  void reassignOrder() {
+    remote.rows['maintenance_orders']!.remove('o1');
+    remote.onPush = (op) {
+      if (remote.rows['maintenance_orders']!['o1'] != null) return;
+      if (op.table == 'maintenance_orders' &&
+          op.kind == RemoteOperationKind.update) {
+        throw const SyncConflictException(
+          'ordem indisponível',
+          unreachable: true,
+        );
+      }
+      if (op.table == 'photos' && op.data['order_id'] == 'o1') {
+        throw const SyncServerException('RLS', code: '42501');
+      }
+    };
+  }
+
+  /// O técnico tira uma foto da ordem offline: espelho local e outbox.
+  Future<void> localPhoto(String id) async {
+    final payload = {
+      'id': id,
+      'orderId': 'o1',
+      'storagePath': 'orders/o1/$id.jpg',
+      'kind': 'execucao',
+    };
+    await db.photosDao.upsert(
+      PhotosCompanion.insert(
+        id: id,
+        orderId: 'o1',
+        storagePath: 'orders/o1/$id.jpg',
+      ),
+    );
+    await db.outboxDao.enqueue(
+      userId: 'u1',
+      operation: OutboxOperation.insert,
+      entity: OutboxEntity.photo,
+      entityId: id,
+      payload: payload,
+    );
+  }
+
   test('ordem reatribuída a outro técnico é conflito e sai do aparelho',
       () async {
     await seed();
     await localChange(OrderStatus.concluida);
-    // O gestor passa a ordem para outro técnico: a RLS a esconde deste, e o
-    // update volta sem linhas (o datasource real traduz isso em conflito).
-    remote.rows['maintenance_orders']!.remove('o1');
-    remote.onPush = (op) {
-      if (op.table == 'maintenance_orders' &&
-          op.kind == RemoteOperationKind.update &&
-          remote.rows['maintenance_orders']![op.id] == null) {
-        throw const SyncConflictException('ordem indisponível');
-      }
-    };
+    reassignOrder();
 
     final result = await service.sync();
 
@@ -278,6 +336,61 @@ void main() {
     expect(await db.maintenanceOrdersDao.findById('o1'), isNull);
     final conflicts = await db.syncConflictsDao.watchActive().first;
     expect(conflicts.single.label, 'Freezer e1 · Loja Centro');
+  });
+
+  test('ordem reatribuída com foto recusada antes: a foto é descartada e a '
+      'ordem sai do aparelho', () async {
+    await seed();
+    // A foto entra na fila antes da alteração da ordem e é enviada primeiro.
+    await localPhoto('p1');
+    await localChange(OrderStatus.emAndamento);
+    reassignOrder();
+
+    final result = await service.sync();
+
+    expect(result.conflicts, 1);
+    expect(result.nextRetryAt, isNull);
+    expect(await db.outboxDao.listUnsent(), isEmpty);
+    final photo = (await db.select(db.outbox).get())
+        .singleWhere((e) => e.entityId == 'p1');
+    expect(photo.status, OutboxStatus.done);
+    expect(photo.lastError, startsWith('conflito:'));
+    expect(await db.maintenanceOrdersDao.findById('o1'), isNull);
+    expect(await db.photosDao.findById('p1'), isNull);
+    expect(await db.syncConflictsDao.watchActive().first, hasLength(1));
+  });
+
+  test('ordem reatribuída: a foto que vinha depois nem é enviada', () async {
+    await seed();
+    await localChange(OrderStatus.emAndamento);
+    await localPhoto('p1');
+    reassignOrder();
+
+    final result = await service.sync();
+
+    expect(result.conflicts, 1);
+    expect(result.failed, 0);
+    expect(remote.pushedIds, isNot(contains('p1')));
+    expect(await db.outboxDao.listUnsent(), isEmpty);
+    expect(await db.maintenanceOrdersDao.findById('o1'), isNull);
+    expect(await db.syncConflictsDao.watchActive().first, hasLength(1));
+  });
+
+  test('ordem encerrada (ainda visível) não descarta a foto da fila', () async {
+    await seed();
+    remote.serverUpsert(
+      'maintenance_orders',
+      serverOrder('o1', 'e1', 's1', status: 'concluida'),
+    );
+    await localChange(OrderStatus.emAndamento);
+    await localPhoto('p1');
+    guardClosedOrders();
+
+    final result = await service.sync();
+
+    expect(result.conflicts, 1);
+    expect(result.sent, 1);
+    expect(remote.rows['photos']!['p1'], isNotNull);
   });
 
   test('o pedido de reconciliação sobrevive ao app fechar antes da '
@@ -321,10 +434,11 @@ void main() {
         entityId: 'p1',
         reason: 'x',
         at: now,
+        userId: 'u1',
       );
       expect(await db.syncConflictsDao.watchActive().first, hasLength(1));
 
-      expect(await db.syncConflictsDao.dismissAll(at: now), 1);
+      expect(await db.syncConflictsDao.dismissAll('u1', at: now), 1);
       expect(await db.syncConflictsDao.watchActive().first, isEmpty);
 
       expect(
@@ -335,6 +449,23 @@ void main() {
       );
     });
 
+    test('dismissAll só dispensa os avisos do usuário', () async {
+      for (final user in ['u1', 'u2']) {
+        await db.syncConflictsDao.record(
+          entity: OutboxEntity.store,
+          entityId: 's1',
+          reason: 'x',
+          at: now,
+          userId: user,
+        );
+      }
+
+      expect(await db.syncConflictsDao.dismissAll('u1', at: now), 1);
+
+      final active = await db.syncConflictsDao.watchActive().first;
+      expect(active.single.userId, 'u2');
+    });
+
     test('rótulo de loja, equipamento e registro inexistente', () async {
       await seed();
       Future<String?> labelOf(OutboxEntity entity, String id) async {
@@ -343,6 +474,7 @@ void main() {
           entityId: id,
           reason: 'x',
           at: now,
+          userId: 'u1',
         );
         return (await db.syncConflictsDao.watchActive().first).first.label;
       }

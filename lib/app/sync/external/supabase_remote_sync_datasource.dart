@@ -106,6 +106,7 @@ class SupabaseRemoteSyncDataSource implements RemoteSyncDataSource {
           throw const SyncConflictException(
             'a ordem não está mais disponível para este usuário '
             '(reatribuída ou apagada)',
+            unreachable: true,
           );
         }
         if (rows.isEmpty) {

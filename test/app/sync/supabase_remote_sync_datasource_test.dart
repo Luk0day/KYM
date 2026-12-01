@@ -122,7 +122,10 @@ void main() {
             data: {'status': 'em_andamento'},
           ),
         ),
-        throwsA(isA<SyncConflictException>()),
+        throwsA(
+          isA<SyncConflictException>()
+              .having((e) => e.unreachable, 'unreachable', isTrue),
+        ),
       );
     });
 
@@ -344,7 +347,9 @@ void main() {
         ),
       );
       expect(error, isA<SyncConflictException>());
-      expect((error as SyncServerException).code, 'KY409');
+      // A ordem continua visível: só a alteração local é descartada.
+      expect((error as SyncConflictException).unreachable, isFalse);
+      expect(error.code, 'KY409');
       expect(error.toString(), 'Conflito: a ordem o1 está concluida');
     });
 

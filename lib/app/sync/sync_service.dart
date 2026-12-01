@@ -166,6 +166,33 @@ class SyncService {
     return controller.stream;
   }
 
+  /// Id do usuário logado, ou nulo sem sessão.
+  Future<String?> currentUserId() => _remote.currentUserId();
+
+  /// O usuário logado agora e a cada nova sessão (login, outro usuário
+  /// entrando no aparelho).
+  ///
+  /// Com controller em vez de `async*`: um gerador parado no `await for`
+  /// só atende o cancelamento quando chega outra sessão, e quem cancela
+  /// ficaria esperando.
+  Stream<String?> watchUserId() {
+    StreamSubscription<void>? sessions;
+    late final StreamController<String?> controller;
+    Future<void> emit() async {
+      final userId = await _remote.currentUserId();
+      if (controller.hasListener) controller.add(userId);
+    }
+
+    controller = StreamController<String?>(
+      onListen: () {
+        sessions = _remote.sessionReady.listen((_) => emit());
+        emit();
+      },
+      onCancel: () => sessions?.cancel(),
+    );
+    return controller.stream;
+  }
+
   void _setProgress(SyncProgress progress) {
     _progress = progress;
     _progressChanges.add(progress);
@@ -318,7 +345,16 @@ class SyncService {
     var failed = 0;
     var skipped = 0;
     var conflicts = 0;
-    DateTime? nextRetryAt;
+    // Próxima tentativa de cada item, pelo id. Um item descartado depois por
+    // conflito sai daqui e não agenda nada.
+    final retries = <int, DateTime>{};
+    DateTime? nextRetryAt() => retries.values.fold<DateTime?>(
+          null,
+          (earliest, at) =>
+              earliest == null || at.isBefore(earliest) ? at : earliest,
+        );
+    // Itens descartados junto com o registro de que dependiam.
+    final discarded = <int>{};
 
     // Item preso a outro (registro pai, item anterior do mesmo registro, dono
     // deslogado) não agenda nada: quem o destrava é o agendamento do outro.
@@ -328,12 +364,12 @@ class SyncService {
         entry.attempts + extraAttempts,
         entry.lastAttemptAt ?? _clock(),
       );
-      if (at != null && (nextRetryAt == null || at.isBefore(nextRetryAt!))) {
-        nextRetryAt = at;
-      }
+      if (at != null) retries[entry.id] = at;
     }
 
     for (final entry in items) {
+      if (discarded.contains(entry.id)) continue;
+
       // Item de outro usuário: o RLS exige que o dono esteja logado, então ele
       // espera o dono voltar e segura o que depende dele. Itens sem dono são
       // anteriores à v2 do banco e vão com quem estiver logado.
@@ -395,16 +431,28 @@ class SyncService {
           skipped: skipped,
           conflicts: conflicts,
           interruptedBy: e,
-          nextRetryAt: nextRetryAt,
+          nextRetryAt: nextRetryAt(),
         );
       } on SyncConflictException catch (e) {
         // Não adianta tentar de novo: a versão do servidor vence (B22).
+        // Se o registro saiu do alcance, o que depende dele também não vai
+        // passar, e enquanto estiver na fila o protegeria da baixada.
+        final dependents = e.unreachable
+            ? await _dependentsOf(entry)
+            : const <OutboxEntry>[];
         await _outbox.markConflict(
           entry,
           e.message,
           remoteTable: operation.table,
           at: startedAt,
+          // Itens sem dono (anteriores à v2) vão com quem está logado.
+          userId: entry.userId ?? userId,
+          discard: [for (final d in dependents) d.id],
         );
+        for (final d in dependents) {
+          discarded.add(d.id);
+          retries.remove(d.id);
+        }
         conflicts++;
         continue;
       } catch (e) {
@@ -441,7 +489,7 @@ class SyncService {
           skipped: skipped,
           conflicts: conflicts,
           interruptedBy: e,
-          nextRetryAt: nextRetryAt,
+          nextRetryAt: nextRetryAt(),
         );
       } catch (e) {
         // Erro do servidor ou linha inválida: o que já foi gravado fica, e a
@@ -456,10 +504,30 @@ class SyncService {
       failed: failed,
       skipped: skipped,
       conflicts: conflicts,
-      nextRetryAt: nextRetryAt,
+      nextRetryAt: nextRetryAt(),
       pulled: pulled,
       pullError: pullError,
     );
+  }
+
+  /// Outros itens não enviados do mesmo registro de [entry] ou que apontam
+  /// para ele (por exemplo, fotos da ordem).
+  Future<List<OutboxEntry>> _dependentsOf(OutboxEntry entry) async {
+    final id = entry.entityId;
+    return [
+      for (final other in await _outbox.listUnsent())
+        if (other.id != entry.id &&
+            (other.entityId == id || _references(other, id)))
+          other,
+    ];
+  }
+
+  bool _references(OutboxEntry entry, String id) {
+    try {
+      return _mapper.referencedIds(_mapper.toRemote(entry)).contains(id);
+    } on FormatException {
+      return false;
+    }
   }
 
   static String _describe(Object error) =>

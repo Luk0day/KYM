@@ -18,26 +18,30 @@ class SyncConflictsDao extends DatabaseAccessor<AppDatabase>
     required String entityId,
     required String reason,
     required DateTime at,
+    required String userId,
   }) async =>
       into(syncConflicts).insert(
         SyncConflictsCompanion.insert(
           entity: entity,
           entityId: entityId,
+          userId: userId,
           reason: reason,
           label: Value(await _labelFor(entity, entityId)),
           detectedAt: Value(at),
         ),
       );
 
-  /// Avisos que o usuário ainda não dispensou, do mais novo ao mais antigo.
+  /// Avisos ainda não dispensados, de todos os usuários, do mais novo ao mais
+  /// antigo. Quem mostra filtra pelo usuário logado.
   Stream<List<SyncConflictEntry>> watchActive() => (select(syncConflicts)
         ..where((c) => c.dismissedAt.isNull())
         ..orderBy([(c) => OrderingTerm.desc(c.id)]))
       .watch();
 
-  /// "Entendi": dispensa todos os avisos ativos. Devolve quantos foram.
-  Future<int> dismissAll({required DateTime at}) =>
-      (update(syncConflicts)..where((c) => c.dismissedAt.isNull()))
+  /// "Entendi": dispensa os avisos ativos de [userId]. Devolve quantos foram.
+  Future<int> dismissAll(String userId, {required DateTime at}) =>
+      (update(syncConflicts)
+            ..where((c) => c.dismissedAt.isNull() & c.userId.equals(userId)))
           .write(SyncConflictsCompanion(dismissedAt: Value(at)));
 
   /// Apaga os avisos dispensados antes de [olderThan].

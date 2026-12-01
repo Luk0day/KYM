@@ -35,10 +35,15 @@ class SyncServerException extends SyncException {
 /// por outra pessoa, B22). Não adianta tentar de novo: a alteração local é
 /// descartada, a versão do servidor substitui a local e o usuário é avisado.
 class SyncConflictException extends SyncServerException {
-  const SyncConflictException(super.message) : super(code: conflictCode);
+  const SyncConflictException(super.message, {this.unreachable = false})
+      : super(code: conflictCode);
 
   /// SQLSTATE levantado pelo trigger `guard_closed_order` no Supabase.
   static const conflictCode = 'KY409';
+
+  /// O registro saiu do alcance do usuário (reatribuído ou apagado), não só
+  /// mudou. O que mais estiver na fila dependendo dele também é descartado.
+  final bool unreachable;
 
   @override
   String toString() => 'Conflito: $message';

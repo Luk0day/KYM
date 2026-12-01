@@ -2,6 +2,7 @@ import '../../../../app/database/app_database.dart';
 import '../../../../app/database/daos/outbox_dao.dart';
 import '../../../../app/database/daos/sync_conflicts_dao.dart';
 import '../../../../app/sync/sync_service.dart';
+import '../../../../shared/domain/combine_latest.dart';
 import '../../domain/entities/sync_activity.dart';
 import '../../domain/entities/sync_conflict_notice.dart';
 import '../../domain/services/sync_gateway.dart';
@@ -41,13 +42,20 @@ class SyncGatewayImpl implements SyncGateway {
   Future<void> retryFailed() => _outbox.resetFailed();
 
   @override
-  Stream<List<SyncConflictNotice>> watchConflicts() =>
-      _conflicts.watchActive().map((rows) => rows.map(toNotice).toList());
+  Stream<List<SyncConflictNotice>> watchConflicts() => combineLatest2(
+        _service.watchUserId().distinct(),
+        _conflicts.watchActive(),
+        (String? userId, List<SyncConflictEntry> rows) => [
+          for (final row in rows)
+            if (row.userId == userId) toNotice(row),
+        ],
+      );
 
   @override
   Future<void> dismissConflicts() async {
     final now = _clock();
-    await _conflicts.dismissAll(at: now);
+    final userId = await _service.currentUserId();
+    if (userId != null) await _conflicts.dismissAll(userId, at: now);
     await _conflicts.purgeDismissed(
       olderThan: now.subtract(dismissedRetention),
     );
