@@ -7,6 +7,7 @@ import '../../../auth/domain/entities/authenticated_user.dart';
 import '../../../auth/presenter/controllers/session_controller.dart';
 import '../../domain/entities/maintenance_record.dart';
 import '../../domain/entities/order_signature.dart';
+import '../../domain/errors/signature_failure.dart';
 import '../../domain/rules/maintenance_record_rules.dart';
 import '../../domain/usecases/maintenance_record_usecases.dart';
 import '../../domain/usecases/signature_usecases.dart';
@@ -24,10 +25,14 @@ class MaintenanceRecordController extends ChangeNotifier {
     this._submit,
     this._session, {
     this._watchSignature,
+    this._discardSignature,
     this.notesDebounce = const Duration(milliseconds: 500),
   }) {
     notes.addListener(_onNotesEdited);
   }
+
+  /// Descarta a assinatura ainda não enviada (B39), para corrigir o registro.
+  final DiscardSignature? _discardSignature;
 
   final WatchMaintenanceRecord _watch;
   final StartOrder _start;
@@ -77,18 +82,54 @@ class MaintenanceRecordController extends ChangeNotifier {
   /// Iniciar a ordem (e criar o checklist) falhou; [retryStart] tenta de novo.
   bool get startFailed => _startFailed;
 
+  /// Por que o registro abre só para leitura. Depois de assinado
+  /// ([ReadOnlyReason.signed]), ele não muda mais: a assinatura aprova o
+  /// resumo que o responsável viu.
   ReadOnlyReason? get readOnlyReason {
     final record = _record;
     if (record == null) return null;
     final user = _user ?? _session.user;
     return MaintenanceRecordRules.readOnlyReason(
-      record.order,
-      userId: user?.id,
-      role: user?.role,
-    );
+          record.order,
+          userId: user?.id,
+          role: user?.role,
+        ) ??
+        (_signature != null ? ReadOnlyReason.signed : null);
   }
 
   bool get isReadOnly => _record == null || readOnlyReason != null;
+
+  /// Dá para descartar a assinatura: ela ainda não subiu, e o registro só
+  /// está travado por causa dela.
+  bool get canDiscardSignature =>
+      _discardSignature != null &&
+      _signature != null &&
+      !_signature!.sent &&
+      readOnlyReason == ReadOnlyReason.signed;
+
+  SignatureFailure? _discardFailure;
+
+  /// Por que o último "Descartar assinatura" não deu certo.
+  SignatureFailure? get discardFailure => _discardFailure;
+
+  /// Descarta a assinatura ainda não enviada. Devolve `true` se deu certo; o
+  /// registro volta a ser editado assim que a assinatura some do banco.
+  Future<bool> discardSignature() async {
+    final record = _record;
+    final user = _user ?? _session.user;
+    final discard = _discardSignature;
+    if (record == null || user == null || discard == null) return false;
+    _discardFailure = null;
+    _notify();
+    try {
+      await discard(record, userId: user.id, role: user.role);
+      return true;
+    } on SignatureException catch (e) {
+      _discardFailure = e.failure;
+      _notify();
+      return false;
+    }
+  }
 
   List<CompletionRequirement> get missingForCompletion {
     final record = _record;

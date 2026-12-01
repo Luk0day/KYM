@@ -10,7 +10,9 @@ abstract class SignatureRepository {
   Future<OrderSignature?> find(String orderId);
 
   /// Grava o PNG e a linha, e enfileira o envio. Refazer antes do envio
-  /// substitui a anterior, na fila também.
+  /// substitui a anterior, na fila também. Lança `SignatureException` com
+  /// `alreadySent` se ela já chegou ao servidor, ou `sending` se está sendo
+  /// enviada agora.
   Future<void> save(
     String orderId, {
     required String signerName,
@@ -18,4 +20,9 @@ abstract class SignatureRepository {
     required DateTime signedAt,
     required String actorId,
   });
+
+  /// Descarta a assinatura que ainda não subiu (linha, fila e PNG), para o
+  /// registro voltar a ser editado. Lança `SignatureException` com
+  /// `alreadySent` ou `sending`, como [save]. Sem assinatura, não faz nada.
+  Future<void> discard(String orderId);
 }

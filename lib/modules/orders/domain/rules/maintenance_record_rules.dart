@@ -12,6 +12,13 @@ enum ReadOnlyReason {
 
   /// Concluída ou cancelada: a ordem é final.
   closed,
+
+  /// O responsável já assinou (B39): a assinatura aprova o resumo que ele
+  /// viu, então o registro não muda mais. Enquanto ela não subiu, o técnico
+  /// pode descartá-la para corrigir e coletar de novo. Não vem de
+  /// [MaintenanceRecordRules.readOnlyReason]: quem mostra o registro junta a
+  /// assinatura.
+  signed,
 }
 
 /// O que ainda falta para concluir a ordem.

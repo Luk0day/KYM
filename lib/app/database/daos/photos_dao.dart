@@ -236,17 +236,26 @@ class PhotosDao extends DatabaseAccessor<AppDatabase> with _$PhotosDaoMixin {
   /// Arquivos de fotos apagadas que já podem sair do aparelho: os que já
   /// estavam no Storage e os que nunca subiram mas foram apagados antes de
   /// [unsentBefore] (até lá, são a única cópia da foto). Um caminho que voltou
-  /// a ser de uma foto (o mesmo arquivo gravado de novo) deixa de ser órfão e
-  /// sai da lista de vez.
+  /// a ser de uma foto ou de uma assinatura (o mesmo arquivo gravado de novo)
+  /// deixa de ser órfão e sai da lista de vez.
   Future<List<String>> listReleasableOrphanFiles({
     required DateTime unsentBefore,
   }) =>
       transaction(() async {
+        final db = attachedDatabase;
         await (delete(orphanFiles)
               ..where(
-                (f) => existsQuery(
-                  select(photos)..where((p) => p.localPath.equalsExp(f.path)),
-                ),
+                (f) =>
+                    existsQuery(
+                      select(photos)
+                        ..where((p) => p.localPath.equalsExp(f.path)),
+                    ) |
+                    // O PNG de uma assinatura (B39) mora em caminho próprio,
+                    // mas também não pode ser apagado enquanto ela o usa.
+                    existsQuery(
+                      db.select(db.signatures)
+                        ..where((s) => s.localPath.equalsExp(f.path)),
+                    ),
               ))
             .go();
         final rows = await (select(orphanFiles)

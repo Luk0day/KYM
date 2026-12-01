@@ -46,6 +46,9 @@ String signatureFailureMessage(SignatureFailure failure) => switch (failure) {
     'Ainda falta concluir o registro. Volte e confira o checklist e as fotos.',
   SignatureFailure.alreadySent =>
     'A assinatura desta ordem já foi enviada e não pode ser trocada.',
+  SignatureFailure.sending =>
+    'A assinatura está sendo enviada agora e não pode ser trocada. Se o envio '
+        'falhar, tente de novo.',
   SignatureFailure.storage =>
     'Não foi possível salvar a assinatura no aparelho. Tente de novo.',
 };
@@ -143,7 +146,9 @@ class _SignatureCapturePageState extends State<SignatureCapturePage> {
                     ),
                   ),
                   Expanded(child: _body(record)),
-                  if (ready && !_controller.alreadySent)
+                  if (ready &&
+                      !_controller.alreadySent &&
+                      _controller.readOnlyReason == null)
                     ConstrainedBox(
                       constraints: BoxConstraints(
                         maxHeight: box.maxHeight * 0.5,
@@ -204,6 +209,12 @@ class _SignatureCapturePageState extends State<SignatureCapturePage> {
             KymBanner(
               message: signatureSentMessage(signature.signerName),
               type: KymBannerType.success,
+            )
+          else if (_controller.readOnlyReason != null)
+            // Gestor, ordem de outro técnico ou encerrada: não adianta mostrar
+            // o formulário para a pessoa só descobrir ao confirmar.
+            KymBanner(
+              message: signatureFailureMessage(SignatureFailure.notAllowed),
             )
           else ...[
             _SignerField(controller: _controller),

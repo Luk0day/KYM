@@ -396,6 +396,7 @@ class HomeModule extends Module {
               SubmitOrderDraft submit,
               SessionController session,
               WatchOrderSignature watchSignature,
+              DiscardSignature discardSignature,
             ) => MaintenanceRecordController(
               watch,
               start,
@@ -404,6 +405,7 @@ class HomeModule extends Module {
               submit,
               session,
               watchSignature: watchSignature,
+              discardSignature: discardSignature,
             ),
           );
           scoped.addChangeNotifier<OrderPhotosController>(

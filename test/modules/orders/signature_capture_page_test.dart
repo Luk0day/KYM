@@ -296,6 +296,43 @@ void main() {
     expect(find.text(confirmSignatureLabel), findsOneWidget);
   });
 
+  testWidgets('gestor vê o motivo no lugar do formulário', (tester) async {
+    controller = SignatureCaptureController(
+      watchRecord,
+      WatchOrderSignature(repository),
+      SaveSignature(repository, clock: () => _now),
+      sessionFor(UserRole.gestor),
+      exporter: (_) async => _png,
+    );
+    await pump(tester);
+
+    expect(
+      find.text(signatureFailureMessage(SignatureFailure.notAllowed)),
+      findsOneWidget,
+    );
+    expect(find.byType(Signature), findsNothing);
+    expect(find.text(confirmSignatureLabel), findsNothing);
+  });
+
+  testWidgets('sem sessão, confirmar avisa em vez de não fazer nada', (
+    tester,
+  ) async {
+    final noSession = sessionFor(UserRole.tecnico);
+    await tester.runAsync(noSession.signOut);
+    controller = SignatureCaptureController(
+      watchRecord,
+      WatchOrderSignature(repository),
+      SaveSignature(repository, clock: () => _now),
+      noSession,
+      exporter: (_) async => _png,
+    );
+    controller.load('o1');
+    await tester.runAsync(pumpEventQueue);
+
+    expect(await controller.confirm(), isFalse);
+    expect(controller.failure, SignatureFailure.notAllowed);
+  });
+
   testWidgets('ordem que sumiu mostra a mensagem e o voltar', (tester) async {
     when(() => watchRecord('o1')).thenAnswer((_) => Stream.value(null));
     await pump(tester);

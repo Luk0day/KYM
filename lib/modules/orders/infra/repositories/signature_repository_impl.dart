@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
@@ -5,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../app/database/app_database.dart' as local;
 import '../../domain/entities/order_signature.dart';
+import '../../domain/errors/signature_failure.dart';
 import '../../domain/repositories/signature_repository.dart';
 import '../../domain/services/signature_image_store.dart';
 
@@ -33,6 +35,13 @@ class SignatureRepositoryImpl implements SignatureRepository {
   Future<OrderSignature?> find(String orderId) async =>
       _fromLocal(await _db.signaturesDao.findByOrder(orderId));
 
+  /// O PNG vai para um arquivo novo antes da transação e só passa a valer
+  /// quando ela grava o caminho dele. Se a transação falhar, o arquivo novo é
+  /// apagado e a assinatura anterior continua com o desenho dela. O arquivo
+  /// antigo só sai depois do commit.
+  ///
+  /// A checagem de "já enviada" é refeita dentro da transação: a sincronização
+  /// pode ter começado a enviar a assinatura depois de a tela conferir.
   @override
   Future<void> save(
     String orderId, {
@@ -46,42 +55,100 @@ class SignatureRepositoryImpl implements SignatureRepository {
     final storagePath = storagePathFor(orderId);
     final signedAtUtc = signedAt.toUtc().toIso8601String();
 
-    await _db.transaction(() async {
-      await _db.signaturesDao.upsert(
-        local.SignaturesCompanion.insert(
-          id: id,
-          orderId: orderId,
-          signerName: signerName,
-          storagePath: storagePath,
-          localPath: Value(path),
-          signedAt: signedAt,
-          createdBy: Value(actorId),
-          uploadStatus: const Value(local.PhotoUploadStatus.pending),
-          uploadAttempts: const Value(0),
-          uploadError: const Value(null),
-          lastUploadAt: const Value(null),
-        ),
-      );
-      final rewritten = await _db.outboxDao.rewriteUnsent(
+    final String? previousPath;
+    try {
+      previousPath = await _db.transaction(() async {
+        final current = await _db.signaturesDao.findByOrder(orderId);
+        await _ensureNotSent(current, id);
+        await _db.signaturesDao.upsert(
+          local.SignaturesCompanion.insert(
+            id: id,
+            orderId: orderId,
+            signerName: signerName,
+            storagePath: storagePath,
+            localPath: Value(path),
+            signedAt: signedAt,
+            createdBy: Value(actorId),
+            uploadStatus: const Value(local.PhotoUploadStatus.pending),
+            uploadAttempts: const Value(0),
+            uploadError: const Value(null),
+            lastUploadAt: const Value(null),
+          ),
+        );
+        final rewritten = await _db.outboxDao.rewriteUnsent(
+          entity: local.OutboxEntity.signature,
+          entityId: id,
+          fields: {'signer_name': signerName, 'signed_at': signedAtUtc},
+        );
+        if (rewritten == 0) {
+          await _db.outboxDao.enqueue(
+            operation: local.OutboxOperation.insert,
+            entity: local.OutboxEntity.signature,
+            entityId: id,
+            userId: actorId,
+            payload: {
+              'id': id,
+              'order_id': orderId,
+              'signer_name': signerName,
+              'storage_path': storagePath,
+              'signed_at': signedAtUtc,
+            },
+          );
+        }
+        return current?.localPath;
+      });
+    } catch (_) {
+      await _deleteFile(path);
+      rethrow;
+    }
+    if (previousPath != null && previousPath != path) {
+      await _deleteFile(previousPath);
+    }
+  }
+
+  @override
+  Future<void> discard(String orderId) async {
+    final id = signatureIdFor(orderId);
+    final path = await _db.transaction(() async {
+      final current = await _db.signaturesDao.findByOrder(orderId);
+      if (current == null) return null;
+      await _ensureNotSent(current, id);
+      await _db.outboxDao.deleteUnsent(
         entity: local.OutboxEntity.signature,
         entityId: id,
-        fields: {'signer_name': signerName, 'signed_at': signedAtUtc},
       );
-      if (rewritten > 0) return;
-      await _db.outboxDao.enqueue(
-        operation: local.OutboxOperation.insert,
-        entity: local.OutboxEntity.signature,
-        entityId: id,
-        userId: actorId,
-        payload: {
-          'id': id,
-          'order_id': orderId,
-          'signer_name': signerName,
-          'storage_path': storagePath,
-          'signed_at': signedAtUtc,
-        },
-      );
+      await (_db.delete(_db.signatures)..where((s) => s.id.equals(id))).go();
+      // O trigger registrou o PNG como órfão; ele é apagado aqui mesmo.
+      final localPath = current.localPath;
+      if (localPath != null) {
+        await (_db.delete(_db.orphanFiles)
+              ..where((f) => f.path.equals(localPath)))
+            .go();
+      }
+      return localPath;
     });
+    if (path != null) await _deleteFile(path);
+  }
+
+  Future<void> _ensureNotSent(local.SignatureEntry? current, String id) async {
+    if (current?.syncedAt != null) {
+      throw const SignatureException(SignatureFailure.alreadySent);
+    }
+    if (await _db.outboxDao.isSending(
+      entity: local.OutboxEntity.signature,
+      entityId: id,
+    )) {
+      throw const SignatureException(SignatureFailure.sending);
+    }
+  }
+
+  Future<void> _deleteFile(String path) async {
+    try {
+      await _images.delete(path);
+    } catch (error) {
+      // Sobra um arquivo no aparelho, mas o banco está certo.
+      developer.log('falha ao apagar $path', name: 'kym.orders', error: error);
+    }
   }
 
   OrderSignature? _fromLocal(local.SignatureEntry? row) => row == null

@@ -23,17 +23,25 @@ import 'package:mocktail/mocktail.dart';
 
 class _MockRepository extends Mock implements SignatureRepository {}
 
-/// Pasta de mentira: guarda o último PNG de cada ordem.
+/// Pasta de mentira: cada gravação vai para um arquivo novo, como a real.
 class MemorySignatureImageStore implements SignatureImageStore {
   final Map<String, Uint8List> files = {};
+  final List<String> deleted = [];
   bool fail = false;
+  var _next = 0;
 
   @override
   Future<String> save(String orderId, Uint8List png) async {
     if (fail) throw const FileSystemException('disco cheio');
-    final path = '/docs/signatures/$orderId.png';
+    final path = '/docs/signatures/$orderId-${_next++}.png';
     files[path] = png;
     return path;
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    files.remove(path);
+    deleted.add(path);
   }
 }
 
@@ -297,11 +305,10 @@ void main() {
         actorId: 'tec-1',
       );
 
-      expect(images.files['/docs/signatures/o1.png'], _png);
       final row = await db.signaturesDao.findByOrder('o1');
       expect(row?.id, id);
       expect(row?.storagePath, 'signatures/o1.png');
-      expect(row?.localPath, '/docs/signatures/o1.png');
+      expect(images.files[row?.localPath], _png);
       expect(row?.createdBy, 'tec-1');
       expect(row?.uploadStatus, local.PhotoUploadStatus.pending);
 
@@ -345,7 +352,149 @@ void main() {
       expect(payload['signer_name'], 'Carlos Menezes');
       expect(payload['signed_at'], later.toIso8601String());
       expect((await repository.find('o1'))?.signerName, 'Carlos Menezes');
-      expect(images.files['/docs/signatures/o1.png'], [1, 2, 3]);
+      final row = await db.signaturesDao.findByOrder('o1');
+      expect(images.files[row?.localPath], [1, 2, 3]);
+      // O PNG anterior sai depois que o banco aponta para o novo.
+      expect(images.files, hasLength(1));
+      expect(images.deleted, hasLength(1));
+    });
+
+    test('assinatura sendo enviada não é trocada', () async {
+      await repository.save(
+        'o1',
+        signerName: 'Maria',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+      await db.outboxDao.markProcessing((await queue()).single.id);
+
+      await expectLater(
+        repository.save(
+          'o1',
+          signerName: 'João',
+          png: Uint8List.fromList([1, 2, 3]),
+          signedAt: _now,
+          actorId: 'tec-1',
+        ),
+        throwsA(
+          isA<SignatureException>().having(
+            (e) => e.failure,
+            'failure',
+            SignatureFailure.sending,
+          ),
+        ),
+      );
+
+      final row = await db.signaturesDao.findByOrder('o1');
+      expect(row?.signerName, 'Maria');
+      expect(images.files[row?.localPath], _png);
+      expect(images.files, hasLength(1), reason: 'o PNG novo é apagado');
+      final items = await db.select(db.outbox).get();
+      expect(items, hasLength(1), reason: 'nenhum insert novo na fila');
+    });
+
+    test('assinatura já enviada não é trocada, nem pela checagem tardia',
+        () async {
+      await repository.save(
+        'o1',
+        signerName: 'Maria',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+      await db.outboxDao.markDoneAndSynced((await queue()).single, _now);
+
+      await expectLater(
+        repository.save(
+          'o1',
+          signerName: 'João',
+          png: Uint8List.fromList([1, 2, 3]),
+          signedAt: _now,
+          actorId: 'tec-1',
+        ),
+        throwsA(
+          isA<SignatureException>().having(
+            (e) => e.failure,
+            'failure',
+            SignatureFailure.alreadySent,
+          ),
+        ),
+      );
+      expect((await repository.find('o1'))?.signerName, 'Maria');
+    });
+
+    test('transação que falha não troca o desenho da assinatura anterior',
+        () async {
+      await repository.save(
+        'o1',
+        signerName: 'Maria',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+      final before = await db.signaturesDao.findByOrder('o1');
+      // A ordem sumiu (por exemplo, pela baixada): a chave estrangeira recusa.
+      await db.customStatement('PRAGMA foreign_keys = OFF');
+      await db.customStatement("DELETE FROM maintenance_orders WHERE id = 'o1'");
+      await db.customStatement('PRAGMA foreign_keys = ON');
+
+      await expectLater(
+        repository.save(
+          'o1',
+          signerName: 'João',
+          png: Uint8List.fromList([1, 2, 3]),
+          signedAt: _now,
+          actorId: 'tec-1',
+        ),
+        throwsA(anything),
+      );
+
+      final row = await db.signaturesDao.findByOrder('o1');
+      expect(row?.signerName, 'Maria');
+      expect(row?.localPath, before?.localPath);
+      expect(images.files[row?.localPath], _png);
+      expect(images.files, hasLength(1), reason: 'o PNG novo é apagado');
+    });
+
+    test('descartar antes do envio tira linha, fila e PNG', () async {
+      await repository.save(
+        'o1',
+        signerName: 'Maria',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+
+      await repository.discard('o1');
+
+      expect(await repository.find('o1'), isNull);
+      expect(await queue(), isEmpty);
+      expect(images.files, isEmpty);
+      expect(await db.photosDao.listOrphanFiles(), isEmpty);
+    });
+
+    test('descartar depois do envio é recusado', () async {
+      await repository.save(
+        'o1',
+        signerName: 'Maria',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+      await db.outboxDao.markDoneAndSynced((await queue()).single, _now);
+
+      await expectLater(
+        repository.discard('o1'),
+        throwsA(
+          isA<SignatureException>().having(
+            (e) => e.failure,
+            'failure',
+            SignatureFailure.alreadySent,
+          ),
+        ),
+      );
+      expect(await repository.find('o1'), isNotNull);
     });
 
     test('depois do envio da linha a assinatura conta como enviada', () async {
@@ -396,28 +545,62 @@ void main() {
 
       expect(await repository.find('o1'), isNull);
       final orphans = await db.photosDao.listOrphanFiles();
-      expect(orphans.map((o) => o.path), ['/docs/signatures/o1.png']);
+      expect(orphans.map((o) => o.path), ['/docs/signatures/o1-0.png']);
+    });
+
+    test('caminho de assinatura em uso não é apagado como órfão', () async {
+      await repository.save(
+        'o1',
+        signerName: 'Ana',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+      final path = (await db.signaturesDao.findByOrder('o1'))!.localPath!;
+      // Um órfão antigo (já enviado) com o mesmo caminho.
+      await db.into(db.orphanFiles).insert(
+            local.OrphanFilesCompanion.insert(
+              path: path,
+              uploaded: const Value(true),
+            ),
+          );
+
+      final releasable = await db.photosDao.listReleasableOrphanFiles(
+        unsentBefore: _now,
+      );
+
+      expect(releasable, isEmpty);
+      expect(await db.photosDao.listOrphanFiles(), isEmpty);
     });
   });
 
   test(
-    'DocumentsSignatureImageStore grava em signatures/<ordem>.png',
+    'DocumentsSignatureImageStore grava cada assinatura num arquivo novo',
     () async {
       final dir = await Directory.systemTemp.createTemp('kym_signature');
       addTearDown(() => dir.delete(recursive: true));
-      final store = DocumentsSignatureImageStore(documents: () async => dir);
+      final store = DocumentsSignatureImageStore(
+        documents: () async => dir,
+        clock: () => _now,
+      );
 
-      final path = await store.save('o1', _png);
-      await store.save('o1', Uint8List.fromList([9]));
+      final first = await store.save('o1', _png);
+      final second = await store.save('o1', Uint8List.fromList([9]));
 
       expect(
-        path,
-        endsWith(
+        first,
+        contains(
           '${Platform.pathSeparator}signatures'
-          '${Platform.pathSeparator}o1.png',
+          '${Platform.pathSeparator}o1-',
         ),
       );
-      expect(await File(path).readAsBytes(), [9]);
+      expect(second, isNot(first));
+      expect(await File(first).readAsBytes(), _png);
+      expect(await File(second).readAsBytes(), [9]);
+
+      await store.delete(first);
+      await store.delete(first);
+      expect(await File(first).exists(), isFalse);
     },
   );
 

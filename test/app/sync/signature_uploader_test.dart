@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/database/app_database.dart';
+import 'package:kym/app/sync/incremental_puller.dart';
 import 'package:kym/app/sync/photo_uploader.dart';
 import 'package:kym/app/sync/retry_policy.dart';
 import 'package:kym/app/sync/signature_uploader.dart';
@@ -231,5 +232,82 @@ void main() {
 
     expect(await db.signaturesDao.resetUploading(), 1);
     expect((await row()).uploadStatus, PhotoUploadStatus.pending);
+  });
+
+  test('tempo esgotado gasta tentativa e o PNG chega a falha', () async {
+    await sign();
+    storage.onUpload = (_) => const SyncTimeoutException('lento');
+
+    final result = await service.sync();
+
+    final signature = await row();
+    expect(signature.uploadStatus, PhotoUploadStatus.failed);
+    expect(signature.uploadAttempts, 1);
+    expect(result.uploadFailed, 1);
+    expect(result.nextRetryAt, now.add(policy.delayFor(1)));
+  });
+
+  test('outra assinatura no servidor: a local sai e a do servidor vence',
+      () async {
+    final pulling = SyncService(
+      outbox: db.outboxDao,
+      remote: remote,
+      puller: IncrementalPuller(db: db, remote: remote, clock: () => now),
+      uploader: PhotoUploader(db: db, remote: storage, files: disk),
+      signatureUploader: uploader(),
+      clock: () => now,
+    );
+    addTearDown(pulling.dispose);
+    await sign();
+    final id = (await row()).id;
+    remote.onPush = (op) => op.table == 'signatures'
+        ? throw const SyncConflictException(
+            'a ordem já tem outra assinatura no servidor',
+          )
+        : null;
+    // O que o responsável assinou em outro aparelho.
+    for (final (table, data) in [
+      ('stores', {'id': 's1', 'name': 'Loja', 'qr_token': 'qr-s1'}),
+      (
+        'equipment',
+        {'id': 'e1', 'store_id': 's1', 'name': 'Split', 'qr_token': 'qr-e1'},
+      ),
+      (
+        'maintenance_orders',
+        {
+          'id': 'o1',
+          'equipment_id': 'e1',
+          'store_id': 's1',
+          'type': 'preventiva',
+          'status': 'em_andamento',
+        },
+      ),
+      (
+        'signatures',
+        {
+          'id': id,
+          'order_id': 'o1',
+          'signer_name': 'Maria Souza',
+          'storage_path': 'signatures/o1.png',
+          'signed_at': '2026-11-30T10:00:00.000Z',
+        },
+      ),
+    ]) {
+      remote.serverUpsert(table, {
+        ...data,
+        'active': true,
+        'created_at': '2026-11-01T00:00:00.000Z',
+        'updated_at': '2026-11-30T10:00:00.000Z',
+      });
+    }
+
+    final result = await pulling.sync();
+
+    expect(result.conflicts, 1);
+    final signature = await row();
+    expect(signature.signerName, 'Maria Souza', reason: 'a do servidor vence');
+    expect(signature.uploadStatus, PhotoUploadStatus.uploaded);
+    expect(signature.localPath, isNull);
+    expect(storage.uploads, isEmpty, reason: 'o PNG local não sobe por cima');
   });
 }

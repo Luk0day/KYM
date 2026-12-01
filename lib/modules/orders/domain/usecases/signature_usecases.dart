@@ -73,3 +73,35 @@ class SaveSignature {
     }
   }
 }
+
+/// Descarta a assinatura que ainda não subiu, para o técnico corrigir o
+/// registro e coletar de novo. Depois de assinado o registro fica só para
+/// leitura: a assinatura aprova o resumo que a pessoa viu.
+class DiscardSignature {
+  DiscardSignature(this._repository);
+
+  final SignatureRepository _repository;
+
+  /// Lança [SignatureException].
+  Future<void> call(
+    MaintenanceRecord record, {
+    required String userId,
+    required UserRole role,
+  }) async {
+    if (MaintenanceRecordRules.readOnlyReason(
+          record.order,
+          userId: userId,
+          role: role,
+        ) !=
+        null) {
+      throw const SignatureException(SignatureFailure.notAllowed);
+    }
+    try {
+      await _repository.discard(record.order.id);
+    } on SignatureException {
+      rethrow;
+    } catch (_) {
+      throw const SignatureException(SignatureFailure.storage);
+    }
+  }
+}

@@ -87,6 +87,8 @@ class SupabaseRemoteSyncDataSource implements RemoteSyncDataSource {
   Future<void> _send(RemoteOperation op) async {
     final table = _client.from(op.table);
     switch (op.kind) {
+      case RemoteOperationKind.insert when op.table == 'signatures':
+        await _insertSignature(table, op);
       case RemoteOperationKind.insert:
         // ON CONFLICT DO NOTHING: reenviar não duplica e não exige permissão
         // de UPDATE (o lojista, por exemplo, só insere chamados).
@@ -127,6 +129,52 @@ class SupabaseRemoteSyncDataSource implements RemoteSyncDataSource {
       case RemoteOperationKind.delete:
         await table.delete().match(op.key);
     }
+  }
+
+  static const _signatureTaken = SyncConflictException(
+    'a ordem já tem outra assinatura no servidor',
+  );
+
+  /// A assinatura (B39) não pode sumir num ON CONFLICT DO NOTHING: o id vem
+  /// da ordem, então outro aparelho (ou uma reinstalação) que assinou a mesma
+  /// ordem gera o mesmo id, e o PNG daqui subiria por cima do que o
+  /// responsável assinou lá. Inserção ignorada só vale como enviada se a
+  /// linha do servidor for esta mesma (o app caiu depois de enviar); senão é
+  /// conflito (B22): a do servidor vence e a local é descartada.
+  Future<void> _insertSignature(
+    SupabaseQueryBuilder table,
+    RemoteOperation op,
+  ) async {
+    final List<Map<String, dynamic>> inserted;
+    try {
+      inserted = await table
+          .upsert(op.data, onConflict: 'id', ignoreDuplicates: true)
+          .select('id');
+    } on PostgrestException catch (error) {
+      // Outra linha com a mesma ordem (order_id é único).
+      if (error.code == '23505') throw _signatureTaken;
+      rethrow;
+    }
+    if (inserted.isNotEmpty) return;
+    final existing = await table
+        .select('signer_name, signed_at')
+        .eq('id', op.id)
+        .maybeSingle();
+    if (existing != null &&
+        existing['signer_name'] == op.data['signer_name'] &&
+        _sameInstant(existing['signed_at'], op.data['signed_at'])) {
+      return;
+    }
+    throw _signatureTaken;
+  }
+
+  static bool _sameInstant(Object? a, Object? b) {
+    if (a is! String || b is! String) return false;
+    final first = DateTime.tryParse(a);
+    final second = DateTime.tryParse(b);
+    return first != null &&
+        second != null &&
+        first.isAtSameMomentAs(second);
   }
 }
 

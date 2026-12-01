@@ -45,6 +45,9 @@ class OrdersModule extends Module {
       ..addLazySingleton<WatchOrderSignature>(WatchOrderSignature.new)
       ..addLazySingleton<SaveSignature>(
         (SignatureRepository repository) => SaveSignature(repository),
+      )
+      ..addLazySingleton<DiscardSignature>(
+        (SignatureRepository repository) => DiscardSignature(repository),
       );
   }
 }

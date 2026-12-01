@@ -9,8 +9,9 @@ import 'sync_exception.dart';
 
 /// Envio do PNG das assinaturas (B39) para o Storage, depois da linha delas,
 /// com as regras do envio das fotos (B23) num caso mais simples: o PNG é
-/// pequeno e há no máximo um por ordem, então tempo esgotado e falta de rede
-/// interrompem sem gastar tentativa.
+/// pequeno e há no máximo um por ordem. Falta de rede interrompe sem gastar
+/// tentativa. Tempo esgotado gasta (com a espera crescente), a não ser que
+/// seja o segundo seguido sem nada subir: aí a rede parou e a rodada para.
 class SignatureUploader {
   SignatureUploader({
     required this._db,
@@ -36,6 +37,8 @@ class SignatureUploader {
     var uploaded = 0;
     var failed = 0;
     var missing = 0;
+    // Tempos esgotados seguidos, sem nenhum envio entre eles.
+    var stalled = 0;
     DateTime? nextRetryAt;
 
     void noteRetry(int attempts, DateTime lastAttemptAt) {
@@ -106,6 +109,25 @@ class SignatureUploader {
           bytes,
           contentType: contentType,
         );
+      } on SyncTimeoutException catch (e) {
+        stalled++;
+        if (stalled >= 2) {
+          // Dois seguidos sem nada subir: a rede parou de andar. Este não
+          // gasta tentativa.
+          await dao.markUploadStatus(signature.id, signature.uploadStatus);
+          return UploadResult(
+            uploaded: uploaded,
+            failed: failed,
+            missing: missing,
+            interruptedBy: e,
+            nextRetryAt: nextRetryAt,
+          );
+        }
+        // O PNG é pequeno: se o prazo estourou, conta como tentativa, com a
+        // espera crescente. Sem isso, um PNG que nunca cabe no prazo ficaria
+        // "pendente" para sempre, sem chegar a falha nem ao "Tentar de novo".
+        await fail(signature, e.toString(), startedAt);
+        continue;
       } on SyncNetworkException catch (e) {
         await dao.markUploadStatus(signature.id, signature.uploadStatus);
         return UploadResult(
@@ -133,6 +155,7 @@ class SignatureUploader {
         continue;
       }
       await dao.markUploaded(signature.id, _clock());
+      stalled = 0;
       uploaded++;
     }
 

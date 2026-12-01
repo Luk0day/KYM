@@ -12,6 +12,7 @@ import '../../../../shared/domain/combine_latest.dart';
 import '../../domain/entities/maintenance_record.dart';
 import '../../domain/entities/order_signature.dart';
 import '../../domain/errors/signature_failure.dart';
+import '../../domain/rules/maintenance_record_rules.dart';
 import '../../domain/rules/signature_rules.dart';
 import '../../domain/usecases/maintenance_record_usecases.dart';
 import '../../domain/usecases/signature_usecases.dart';
@@ -77,6 +78,22 @@ class SignatureCaptureController extends ChangeNotifier {
   /// A assinatura já chegou ao servidor: a tela só mostra quem assinou.
   bool get alreadySent => _signature?.sent ?? false;
 
+  /// Por que quem está logado não pode coletar a assinatura (gestor, ordem
+  /// de outro técnico ou encerrada, sem sessão). Nulo se pode. A tela mostra
+  /// o motivo no lugar do formulário, em vez de deixar a pessoa preencher
+  /// tudo e só descobrir ao confirmar.
+  ReadOnlyReason? get readOnlyReason {
+    final record = _record;
+    if (record == null) return null;
+    final user = _user ?? _session.user;
+    if (user == null) return ReadOnlyReason.notAssignee;
+    return MaintenanceRecordRules.readOnlyReason(
+      record.order,
+      userId: user.id,
+      role: user.role,
+    );
+  }
+
   bool get saving => _saving;
   bool get nameValid => SignatureRules.isNameValid(name.text);
   bool get hasDrawing => _hasDrawing;
@@ -127,8 +144,14 @@ class SignatureCaptureController extends ChangeNotifier {
   /// Grava a assinatura. Devolve `true` se deu certo.
   Future<bool> confirm() async {
     final record = _record;
-    final user = _user;
-    if (record == null || user == null || _saving) return false;
+    final user = _user ?? _session.user;
+    if (record == null || _saving) return false;
+    if (user == null) {
+      // Sem sessão (ela expirou): avisa, em vez de não fazer nada.
+      _failure = SignatureFailure.notAllowed;
+      _notify();
+      return false;
+    }
     _attempted = true;
     _failure = null;
     _saving = true;

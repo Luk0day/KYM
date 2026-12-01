@@ -199,6 +199,74 @@ void main() {
       expect(request.url.queryParameters.containsKey('id'), isFalse);
     });
 
+    group('assinatura (B39)', () {
+      const signature = RemoteOperation(
+        kind: RemoteOperationKind.insert,
+        table: 'signatures',
+        id: 's1',
+        data: {
+          'id': 's1',
+          'order_id': 'o1',
+          'signer_name': 'Maria',
+          'storage_path': 'signatures/o1.png',
+          'signed_at': '2026-12-01T14:48:00.000Z',
+        },
+      );
+
+      test('inserida: pede a linha de volta e termina', () async {
+        respond = (_) async => jsonResponse([
+              {'id': 's1'},
+            ], 201);
+
+        await dataSource.push(signature);
+
+        expect(requests, hasLength(1));
+        expect(requests.single.headers['Prefer'], contains('ignore-duplicates'));
+        expect(requests.single.url.queryParameters['select'], 'id');
+      });
+
+      test('ignorada, mas a do servidor é esta mesma: vale como enviada',
+          () async {
+        respond = (request) async => request.method == 'POST'
+            ? jsonResponse(<Object>[], 201)
+            : jsonResponse({
+                'signer_name': 'Maria',
+                // O Postgres devolve com o fuso, não com Z.
+                'signed_at': '2026-12-01T14:48:00+00:00',
+              }, 200);
+
+        await dataSource.push(signature);
+
+        expect(requests.map((r) => r.method), ['POST', 'GET']);
+      });
+
+      test('ignorada e diferente do servidor: conflito', () async {
+        respond = (request) async => request.method == 'POST'
+            ? jsonResponse(<Object>[], 201)
+            : jsonResponse({
+                'signer_name': 'João',
+                'signed_at': '2026-11-30T10:00:00+00:00',
+              }, 200);
+
+        await expectLater(
+          dataSource.push(signature),
+          throwsA(isA<SyncConflictException>()),
+        );
+      });
+
+      test('outra assinatura na mesma ordem (23505): conflito', () async {
+        respond = (_) async => jsonResponse({
+              'code': '23505',
+              'message': 'duplicate key value violates unique constraint',
+            }, 409);
+
+        await expectLater(
+          dataSource.push(signature),
+          throwsA(isA<SyncConflictException>()),
+        );
+      });
+    });
+
     test('recusa do RLS é erro do servidor com o código', () async {
       respond = (_) async => jsonResponse({
             'code': '42501',

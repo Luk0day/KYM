@@ -59,6 +59,7 @@ void main() {
           'maintenance_orders',
           'checklist_items',
           'photos',
+          'signatures',
         ],
       );
       expect(remote.fetches.every((f) => f.$2 == null), isTrue);
@@ -599,7 +600,7 @@ void main() {
       seedServer();
       await puller().pull();
 
-      expect(await db.pullDao.clearState(), 6);
+      expect(await db.pullDao.clearState(), 7);
       remote.fetches.clear();
       await puller().pull();
 
