@@ -95,7 +95,7 @@ void main() {
         'Perfil',
       ]);
       expect(find.text('Olá, Técnico'), findsOneWidget);
-      expect(find.text('Técnico'), findsWidgets);
+      expect(find.text('Técnico · 0 visitas hoje'), findsOneWidget);
     });
 
     shellTest('gestor: Painel, Lojas, Agenda, QR Codes e Perfil', (

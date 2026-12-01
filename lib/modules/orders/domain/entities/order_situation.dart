@@ -8,6 +8,10 @@ DateTime dateOnly(DateTime value) {
 }
 
 extension MaintenanceOrderSituation on MaintenanceOrder {
+  /// Dia em que a ordem aparece na agenda e conta no painel: o agendado ou,
+  /// sem ele, o da conclusão.
+  DateTime? get agendaDate => scheduledFor ?? completedAt;
+
   /// Regra única de situação, usada pela agenda, pelo painel (B45) e pelas
   /// notificações (B49). Atrasada é a pendente com data antes de [today];
   /// sem data nunca fica atrasada.
