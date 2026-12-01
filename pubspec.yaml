@@ -54,6 +54,8 @@ dependencies:
   connectivity_plus: ^7.3.2
   qr_flutter: ^4.1.0
   fl_chart: ^1.3.2
+  signature: ^6.4.0
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:
