@@ -31,6 +31,8 @@ class EquipmentDetailPage extends StatefulWidget {
     required this.onBack,
     this.currentUserId,
     this.clock = DateTime.now,
+    this.onSchedulePreventive,
+    this.onDuplicatePreventive,
   });
 
   final String equipmentId;
@@ -41,6 +43,13 @@ class EquipmentDetailPage extends StatefulWidget {
 
   /// Relógio injetável, para "Hoje" e "Amanhã" nos testes.
   final DateTime Function() clock;
+
+  /// Abre a folha de agendar preventiva (B44). Só vem preenchido para o
+  /// gestor; nulo esconde o botão.
+  final VoidCallback? onSchedulePreventive;
+
+  /// Duplicar uma preventiva do histórico (B44). Nulo esconde a ação.
+  final ValueChanged<MaintenanceOrder>? onDuplicatePreventive;
 
   @override
   State<EquipmentDetailPage> createState() => _EquipmentDetailPageState();
@@ -82,6 +91,7 @@ class _EquipmentDetailPageState extends State<EquipmentDetailPage> {
                     detail: detail,
                     role: widget.role,
                     currentUserId: widget.currentUserId,
+                    onSchedulePreventive: widget.onSchedulePreventive,
                   ),
               ],
             );
@@ -113,6 +123,7 @@ class _EquipmentDetailPageState extends State<EquipmentDetailPage> {
       controller: widget.controller,
       detail: detail!,
       now: widget.clock(),
+      onDuplicate: widget.onDuplicatePreventive,
     ),
   };
 }
@@ -202,11 +213,13 @@ class _Content extends StatelessWidget {
     required this.controller,
     required this.detail,
     required this.now,
+    this.onDuplicate,
   });
 
   final EquipmentDetailController controller;
   final EquipmentDetail detail;
   final DateTime now;
+  final ValueChanged<MaintenanceOrder>? onDuplicate;
 
   @override
   Widget build(BuildContext context) {
@@ -246,7 +259,11 @@ class _Content extends StatelessWidget {
           )
         else
           for (var i = 0; i < history.length; i++)
-            _TimelineItem(order: history[i], isLast: i == history.length - 1),
+            _TimelineItem(
+              order: history[i],
+              isLast: i == history.length - 1,
+              onDuplicate: onDuplicate,
+            ),
         if (detail.hasMoreHistory) ...[
           const SizedBox(height: 8),
           KymButton(
@@ -355,10 +372,15 @@ class _Cell {
 }
 
 class _TimelineItem extends StatelessWidget {
-  const _TimelineItem({required this.order, required this.isLast});
+  const _TimelineItem({
+    required this.order,
+    required this.isLast,
+    this.onDuplicate,
+  });
 
   final MaintenanceOrder order;
   final bool isLast;
+  final ValueChanged<MaintenanceOrder>? onDuplicate;
 
   bool get _corrective => order.type == OrderType.corretiva;
 
@@ -379,17 +401,10 @@ class _TimelineItem extends StatelessWidget {
     final technician = order.assignedTo != null;
     final status = _statusChip;
     final dotColor = _corrective ? AppColors.accent : AppColors.primary;
+    final duplicate = _corrective ? null : onDuplicate;
 
     return Semantics(
       container: true,
-      excludeSemantics: true,
-      label: [
-        orderTypeLabel(order.type),
-        if (status != null) status.$1,
-        date,
-        if (technician) 'Técnico',
-        if (hasDescription) description,
-      ].join(', '),
       child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -428,34 +443,71 @@ class _TimelineItem extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(date, style: AppTextStyles.cardTitle),
-                          ),
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              if (status != null)
-                                KymChip(label: status.$1, tone: status.$2),
-                              KymChip(
-                                label: orderTypeLabel(order.type),
-                                tone: _corrective
-                                    ? KymChipTone.overdue
-                                    : KymChipTone.pending,
+                      Semantics(
+                        excludeSemantics: true,
+                        label: [
+                          orderTypeLabel(order.type),
+                          if (status != null) status.$1,
+                          date,
+                          if (technician) 'Técnico',
+                          if (hasDescription) description,
+                        ].join(', '),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    date,
+                                    style: AppTextStyles.cardTitle,
+                                  ),
+                                ),
+                                Wrap(
+                                  spacing: 6,
+                                  children: [
+                                    if (status != null)
+                                      KymChip(
+                                        label: status.$1,
+                                        tone: status.$2,
+                                      ),
+                                    KymChip(
+                                      label: orderTypeLabel(order.type),
+                                      tone: _corrective
+                                          ? KymChipTone.overdue
+                                          : KymChipTone.pending,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            if (technician) ...[
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Técnico',
+                                style: AppTextStyles.metadata,
                               ),
                             ],
-                          ),
-                        ],
+                            if (hasDescription) ...[
+                              const SizedBox(height: 4),
+                              Text(description, style: AppTextStyles.body),
+                            ],
+                          ],
+                        ),
                       ),
-                      if (technician) ...[
-                        const SizedBox(height: 4),
-                        const Text('Técnico', style: AppTextStyles.metadata),
-                      ],
-                      if (hasDescription) ...[
-                        const SizedBox(height: 4),
-                        Text(description, style: AppTextStyles.body),
-                      ],
+                      if (duplicate != null)
+                        TextButton.icon(
+                          onPressed: () => duplicate(order),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                          ),
+                          icon: const Icon(Icons.copy_outlined, size: 18),
+                          label: Text(
+                            'Duplicar',
+                            semanticsLabel: 'Duplicar preventiva de $date',
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -476,21 +528,33 @@ class _Actions extends StatelessWidget {
     required this.detail,
     required this.role,
     required this.currentUserId,
+    this.onSchedulePreventive,
   });
 
   final EquipmentDetail detail;
   final UserRole role;
   final String? currentUserId;
+  final VoidCallback? onSchedulePreventive;
 
   @override
   Widget build(BuildContext context) {
     final userId = currentUserId;
+    final schedule = role.canScheduleMaintenance ? onSchedulePreventive : null;
     final buttons = <Widget>[
+      if (schedule != null)
+        KymButton(
+          label: 'Agendar preventiva',
+          leading: const Icon(Icons.event_available_outlined, size: 20),
+          onPressed: schedule,
+        ),
       // TODO(B34): abrir o chamado corretivo.
       if (role.canOpenCorrective)
-        const KymButton(
+        KymButton(
           label: 'Abrir chamado corretivo',
-          leading: Icon(Icons.error_outline, size: 20),
+          variant: schedule != null
+              ? KymButtonVariant.secondary
+              : KymButtonVariant.primary,
+          leading: const Icon(Icons.error_outline, size: 20),
           onPressed: null,
         ),
       // TODO(B36): registrar a manutenção da ordem atribuída ao técnico.

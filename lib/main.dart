@@ -12,6 +12,7 @@ import 'app/database/seed/fake_data_seeder.dart';
 import 'app/di/auth_data_source_factory.dart';
 import 'app/di/session_storage_factory.dart';
 import 'app/di/sync_service_factory.dart';
+import 'app/di/technician_data_source_factory.dart';
 import 'app/storage/preferences_key_value_store.dart';
 import 'app/storage/secure_key_value_store.dart';
 
@@ -44,6 +45,7 @@ Future<void> main() async {
         databaseFactory: () => database,
         syncService: syncService,
         recoveryStoreFactory: SecureKeyValueStore.new,
+        technicianDataSourceFactory: createTechnicianDataSource,
         showGoogleSignIn: Env.showGoogleSignIn,
         preferencesStoreFactory: () =>
             PreferencesKeyValueStore(SharedPreferencesAsync()),

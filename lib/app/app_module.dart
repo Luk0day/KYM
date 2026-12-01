@@ -5,14 +5,17 @@ import '../modules/agenda/agenda_module.dart';
 import '../modules/agenda/presenter/utils/agenda_clock.dart';
 import '../modules/auth/auth_module.dart';
 import '../modules/auth/infra/datasources/auth_datasource.dart';
+import '../modules/dashboard/dashboard_module.dart';
 import '../modules/equipment/domain/repositories/equipment_repository.dart';
 import '../modules/equipment/equipment_module.dart';
 import '../modules/equipment/infra/repositories/equipment_repository_impl.dart';
 import '../modules/home/home_module.dart';
 import '../modules/home/home_routes.dart';
 import '../modules/orders/domain/repositories/order_repository.dart';
-import '../modules/qr_codes/qr_codes_module.dart';
+import '../modules/orders/domain/usecases/duplicate_preventive.dart';
+import '../modules/orders/domain/usecases/schedule_preventive.dart';
 import '../modules/orders/infra/repositories/order_repository_impl.dart';
+import '../modules/qr_codes/qr_codes_module.dart';
 import '../modules/scanner/presenter/widgets/scanner_camera_builder.dart';
 import '../modules/scanner/scanner_module.dart';
 import '../modules/stores/domain/repositories/store_repository.dart';
@@ -35,6 +38,11 @@ import '../modules/profile/domain/usecases/sync_now.dart';
 import '../modules/profile/external/package_info_version_provider.dart';
 import '../modules/profile/infra/services/key_value_notification_settings.dart';
 import '../modules/sync/presenter/controllers/sync_status_controller.dart';
+import '../modules/technicians/domain/repositories/technician_repository.dart';
+import '../modules/technicians/domain/usecases/list_store_technicians.dart';
+import '../modules/technicians/infra/datasources/fake_technician_datasource.dart';
+import '../modules/technicians/infra/datasources/technician_datasource.dart';
+import '../modules/technicians/infra/repositories/technician_repository_impl.dart';
 import 'database/app_database.dart';
 import 'database/daos/equipments_dao.dart';
 import 'database/drift_local_data_cleaner.dart';
@@ -58,17 +66,20 @@ class AppModule extends Module {
     this.syncService,
     this.scannerCameraBuilder,
     this.recoveryStoreFactory,
+    TechnicianDataSource Function()? technicianDataSourceFactory,
     this.showGoogleSignIn = true,
     KeyValueStore Function()? preferencesStoreFactory,
     this.appVersionProvider = const PackageInfoVersionProvider(),
     ConnectivityMonitor Function()? connectivityMonitorFactory,
-  })  : databaseFactory = databaseFactory ?? AppDatabase.new,
-        preferencesStoreFactory =
-            preferencesStoreFactory ?? InMemoryKeyValueStore.new,
-        // Lambda sem parâmetros: com o tear-off `ConnectivityPlusMonitor.new`,
-        // o Modular tentaria injetar o `Connectivity?` opcional e quebraria.
-        connectivityMonitorFactory =
-            connectivityMonitorFactory ?? (() => ConnectivityPlusMonitor());
+  }) : databaseFactory = databaseFactory ?? AppDatabase.new,
+       preferencesStoreFactory =
+           preferencesStoreFactory ?? InMemoryKeyValueStore.new,
+       technicianDataSourceFactory =
+           technicianDataSourceFactory ?? FakeTechnicianDataSource.new,
+       // Lambda sem parâmetros: com o tear-off `ConnectivityPlusMonitor.new`,
+       // o Modular tentaria injetar o `Connectivity?` opcional e quebraria.
+       connectivityMonitorFactory =
+           connectivityMonitorFactory ?? (() => ConnectivityPlusMonitor());
 
   final AuthDataSource Function() authDataSourceFactory;
   final AppDatabase Function() databaseFactory;
@@ -83,6 +94,9 @@ class AppModule extends Module {
 
   /// Guarda a marca de recuperação de senha em andamento (B56).
   final KeyValueStore Function()? recoveryStoreFactory;
+
+  /// Lista de técnicos por loja (B44), lida online do Supabase.
+  final TechnicianDataSource Function() technicianDataSourceFactory;
 
   /// Some no iOS enquanto o Google Sign-In nativo não estiver configurado.
   final bool showGoogleSignIn;
@@ -174,6 +188,14 @@ class AppModule extends Module {
         (AppDatabase db) =>
             OrderRepositoryImpl(db, idGenerator: () => const Uuid().v4()),
       )
+      ..addLazySingleton<TechnicianDataSource>(technicianDataSourceFactory)
+      ..addLazySingleton<TechnicianRepository>(TechnicianRepositoryImpl.new)
+      ..addLazySingleton<ListStoreTechnicians>(ListStoreTechnicians.new)
+      ..addLazySingleton<SchedulePreventive>(
+        (OrderRepository orders, EquipmentRepository equipment) =>
+            SchedulePreventive(orders, equipment, clock: agendaClock.now),
+      )
+      ..addLazySingleton<DuplicatePreventive>(DuplicatePreventive.new)
       ..module(
         AuthModule(
           dataSourceFactory: authDataSourceFactory,
@@ -191,6 +213,7 @@ class AppModule extends Module {
         ),
       )
       ..module(AgendaModule(clock: agendaClock))
+      ..module(DashboardModule())
       ..module(HomeModule())
       ..module(EquipmentModule())
       ..module(StoresModule(syncService: sync))
