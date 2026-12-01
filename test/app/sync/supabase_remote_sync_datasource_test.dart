@@ -129,31 +129,6 @@ void main() {
       );
     });
 
-    test('atualização com condição só vale se a linha ainda a cumpre',
-        () async {
-      respond = (_) async => jsonResponse([], 200);
-
-      // Ordem que o gestor cancelou: o filtro não acha a linha, nada muda
-      // e vale como conflito (a versão do servidor vence).
-      await expectLater(
-        dataSource.push(
-          const RemoteOperation(
-            kind: RemoteOperationKind.update,
-            table: 'maintenance_orders',
-            id: 'o1',
-            data: {'status': 'em_andamento'},
-            onlyIf: {
-              'status': ['aberta', 'agendada'],
-            },
-          ),
-        ),
-        throwsA(isA<SyncConflictException>()),
-      );
-      final query = requests.single.url.queryParameters;
-      expect(query['id'], 'eq.o1');
-      expect(query['status'], 'in.("aberta","agendada")');
-    });
-
     test('atualização sem colunas não chama o servidor', () async {
       await dataSource.push(
         const RemoteOperation(

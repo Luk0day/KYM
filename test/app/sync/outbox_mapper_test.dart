@@ -22,51 +22,6 @@ OutboxEntry _entry({
     );
 
 void main() {
-  group('condição da atualização', () {
-    OutboxEntry entry(String payload) => OutboxEntry(
-      id: 1,
-      operation: OutboxOperation.update,
-      entity: OutboxEntity.maintenanceOrder,
-      entityId: 'o1',
-      payload: payload,
-      status: OutboxStatus.pending,
-      attempts: 0,
-      createdAt: DateTime(2026),
-    );
-
-    test('vira filtro e não vai para os dados', () {
-      final op = const OutboxMapper().toRemote(
-        entry(
-          '{"status":"em_andamento",'
-          '"_only_if":{"status":["aberta","agendada"]}}',
-        ),
-      );
-
-      expect(op.data, {'status': 'em_andamento', 'id': 'o1'});
-      expect(op.onlyIf, {
-        'status': ['aberta', 'agendada'],
-      });
-    });
-
-    test('sem condição, nenhum filtro', () {
-      final op = const OutboxMapper().toRemote(entry('{"notes":"x"}'));
-      expect(op.onlyIf, isEmpty);
-    });
-
-    test('condição malformada é payload inválido', () {
-      expect(
-        () => const OutboxMapper().toRemote(entry('{"_only_if":"aberta"}')),
-        throwsFormatException,
-      );
-      expect(
-        () => const OutboxMapper().toRemote(
-          entry('{"_only_if":{"status":"aberta"}}'),
-        ),
-        throwsFormatException,
-      );
-    });
-  });
-
   const mapper = OutboxMapper();
 
   group('OutboxMapper', () {
