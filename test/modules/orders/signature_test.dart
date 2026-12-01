@@ -1,0 +1,454 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kym/app/database/app_database.dart' as local;
+import 'package:kym/app/sync/infra/outbox_mapper.dart';
+import 'package:kym/modules/auth/domain/entities/user_role.dart';
+import 'package:kym/modules/orders/domain/entities/checklist_item.dart';
+import 'package:kym/modules/orders/domain/entities/maintenance_order.dart';
+import 'package:kym/modules/orders/domain/entities/maintenance_record.dart';
+import 'package:kym/modules/orders/domain/entities/order_signature.dart';
+import 'package:kym/modules/orders/domain/errors/signature_failure.dart';
+import 'package:kym/modules/orders/domain/repositories/signature_repository.dart';
+import 'package:kym/modules/orders/domain/rules/signature_rules.dart';
+import 'package:kym/modules/orders/domain/services/signature_image_store.dart';
+import 'package:kym/modules/orders/domain/usecases/signature_usecases.dart';
+import 'package:kym/modules/orders/external/services/documents_signature_image_store.dart';
+import 'package:kym/modules/orders/infra/repositories/signature_repository_impl.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _MockRepository extends Mock implements SignatureRepository {}
+
+/// Pasta de mentira: guarda o último PNG de cada ordem.
+class MemorySignatureImageStore implements SignatureImageStore {
+  final Map<String, Uint8List> files = {};
+  bool fail = false;
+
+  @override
+  Future<String> save(String orderId, Uint8List png) async {
+    if (fail) throw const FileSystemException('disco cheio');
+    final path = '/docs/signatures/$orderId.png';
+    files[path] = png;
+    return path;
+  }
+}
+
+final _now = DateTime.utc(2026, 12, 1, 14, 48);
+final _png = Uint8List.fromList([137, 80, 78, 71]);
+
+MaintenanceOrder _order({
+  OrderStatus status = OrderStatus.emAndamento,
+  String? assignedTo = 'tec-1',
+}) => MaintenanceOrder(
+  id: 'o1',
+  equipmentId: 'e1',
+  storeId: 's1',
+  type: OrderType.preventiva,
+  status: status,
+  assignedTo: assignedTo,
+  startedAt: _now.subtract(const Duration(minutes: 46)),
+  createdAt: _now,
+  updatedAt: _now,
+);
+
+MaintenanceRecord _record({MaintenanceOrder? order, int photos = 1}) =>
+    MaintenanceRecord(
+      order: order ?? _order(),
+      equipmentName: 'Ar-condicionado Split 12k',
+      storeName: 'Loja Centro',
+      checklist: const [
+        ChecklistItem(
+          id: 'c1',
+          orderId: 'o1',
+          description: 'Limpar filtros',
+          done: true,
+          position: 0,
+        ),
+      ],
+      photoCount: photos,
+    );
+
+void main() {
+  group('SignatureRules', () {
+    test('nome precisa de ao menos 3 letras, sem contar espaços', () {
+      expect(SignatureRules.isNameValid('Ana'), isTrue);
+      expect(SignatureRules.isNameValid('  Al  '), isFalse);
+      expect(SignatureRules.isNameValid(''), isFalse);
+    });
+
+    test('aponta nome curto e quadro vazio', () {
+      expect(SignatureRules.validate(signerName: 'Jo', hasDrawing: false), [
+        SignatureProblem.nameTooShort,
+        SignatureProblem.emptyDrawing,
+      ]);
+      expect(
+        SignatureRules.validate(signerName: 'Carlos', hasDrawing: true),
+        isEmpty,
+      );
+    });
+  });
+
+  group('SaveSignature', () {
+    late _MockRepository repository;
+    late SaveSignature save;
+
+    setUpAll(() => registerFallbackValue(Uint8List(0)));
+
+    setUp(() {
+      repository = _MockRepository();
+      save = SaveSignature(repository, clock: () => _now);
+      when(() => repository.find(any())).thenAnswer((_) async => null);
+      when(
+        () => repository.save(
+          any(),
+          signerName: any(named: 'signerName'),
+          png: any(named: 'png'),
+          signedAt: any(named: 'signedAt'),
+          actorId: any(named: 'actorId'),
+        ),
+      ).thenAnswer((_) async {});
+    });
+
+    Future<void> call({
+      MaintenanceRecord? record,
+      String name = 'Carlos Menezes',
+      Uint8List? png,
+      String userId = 'tec-1',
+      UserRole role = UserRole.tecnico,
+    }) => save(
+      record ?? _record(),
+      signerName: name,
+      png: png ?? _png,
+      userId: userId,
+      role: role,
+    );
+
+    Matcher failsWith(SignatureFailure failure) => throwsA(
+      isA<SignatureException>().having((e) => e.failure, 'failure', failure),
+    );
+
+    test('grava com o nome sem espaços nas pontas e a hora do aparelho', () {
+      return call(name: '  Carlos Menezes ').then((_) {
+        verify(
+          () => repository.save(
+            'o1',
+            signerName: 'Carlos Menezes',
+            png: _png,
+            signedAt: _now,
+            actorId: 'tec-1',
+          ),
+        ).called(1);
+      });
+    });
+
+    test('outro técnico, gestor ou ordem encerrada não assinam', () async {
+      await expectLater(
+        call(userId: 'tec-2'),
+        failsWith(SignatureFailure.notAllowed),
+      );
+      await expectLater(
+        call(role: UserRole.gestor),
+        failsWith(SignatureFailure.notAllowed),
+      );
+      await expectLater(
+        call(
+          record: _record(order: _order(status: OrderStatus.concluida)),
+        ),
+        failsWith(SignatureFailure.notAllowed),
+      );
+      verifyNever(
+        () => repository.save(
+          any(),
+          signerName: any(named: 'signerName'),
+          png: any(named: 'png'),
+          signedAt: any(named: 'signedAt'),
+          actorId: any(named: 'actorId'),
+        ),
+      );
+    });
+
+    test('registro sem foto ainda não está pronto para assinar', () {
+      expect(
+        call(record: _record(photos: 0)),
+        failsWith(SignatureFailure.notReady),
+      );
+    });
+
+    test('nome curto ou quadro vazio dizem o que falta', () async {
+      await expectLater(
+        call(name: 'Jo', png: Uint8List(0)),
+        throwsA(
+          isA<SignatureException>()
+              .having((e) => e.failure, 'failure', SignatureFailure.invalid)
+              .having((e) => e.problems, 'problems', [
+                SignatureProblem.nameTooShort,
+                SignatureProblem.emptyDrawing,
+              ]),
+        ),
+      );
+    });
+
+    test('assinatura que já chegou ao servidor não muda', () {
+      when(() => repository.find('o1')).thenAnswer(
+        (_) async => OrderSignature(
+          orderId: 'o1',
+          signerName: 'Ana',
+          signedAt: _now,
+          sent: true,
+        ),
+      );
+      expect(call(), failsWith(SignatureFailure.alreadySent));
+    });
+
+    test('assinatura ainda não enviada pode ser refeita', () async {
+      when(() => repository.find('o1')).thenAnswer(
+        (_) async => OrderSignature(
+          orderId: 'o1',
+          signerName: 'Ana',
+          signedAt: _now,
+          sent: false,
+        ),
+      );
+      await call();
+      verify(
+        () => repository.save(
+          'o1',
+          signerName: 'Carlos Menezes',
+          png: _png,
+          signedAt: _now,
+          actorId: 'tec-1',
+        ),
+      ).called(1);
+    });
+
+    test('falha ao gravar no aparelho vira erro de armazenamento', () {
+      when(
+        () => repository.save(
+          any(),
+          signerName: any(named: 'signerName'),
+          png: any(named: 'png'),
+          signedAt: any(named: 'signedAt'),
+          actorId: any(named: 'actorId'),
+        ),
+      ).thenThrow(const FileSystemException('disco cheio'));
+      expect(call(), failsWith(SignatureFailure.storage));
+    });
+
+    test('WatchOrderSignature repassa o repositório', () {
+      final signature = OrderSignature(
+        orderId: 'o1',
+        signerName: 'Ana',
+        signedAt: _now,
+        sent: false,
+      );
+      when(() => repository.watch('o1'))
+          .thenAnswer((_) => Stream.value(signature));
+      expect(WatchOrderSignature(repository)('o1'), emits(same(signature)));
+    });
+  });
+
+  group('SignatureRepositoryImpl', () {
+    late local.AppDatabase db;
+    late MemorySignatureImageStore images;
+    late SignatureRepositoryImpl repository;
+    final id = SignatureRepositoryImpl.signatureIdFor('o1');
+
+    setUp(() async {
+      db = local.AppDatabase.forTesting(NativeDatabase.memory());
+      images = MemorySignatureImageStore();
+      repository = SignatureRepositoryImpl(db, images);
+      await db.storesDao.upsert(
+        local.StoresCompanion.insert(id: 's1', name: 'Loja', qrToken: 'q'),
+      );
+      await db.equipmentsDao.upsert(
+        local.EquipmentsCompanion.insert(
+          id: 'e1',
+          storeId: 's1',
+          name: 'Split',
+          qrToken: 'qe',
+        ),
+      );
+      await db.maintenanceOrdersDao.upsert(
+        local.MaintenanceOrdersCompanion.insert(
+          id: 'o1',
+          equipmentId: 'e1',
+          storeId: 's1',
+          type: local.OrderType.preventiva,
+          status: const Value(local.OrderStatus.emAndamento),
+        ),
+      );
+    });
+
+    tearDown(() => db.close());
+
+    Future<List<local.OutboxEntry>> queue() =>
+        db.outboxDao.listUnsent(local.OutboxEntity.signature);
+
+    test('grava o PNG, a linha e um insert na fila', () async {
+      await repository.save(
+        'o1',
+        signerName: 'Carlos Menezes',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+
+      expect(images.files['/docs/signatures/o1.png'], _png);
+      final row = await db.signaturesDao.findByOrder('o1');
+      expect(row?.id, id);
+      expect(row?.storagePath, 'signatures/o1.png');
+      expect(row?.localPath, '/docs/signatures/o1.png');
+      expect(row?.createdBy, 'tec-1');
+      expect(row?.uploadStatus, local.PhotoUploadStatus.pending);
+
+      final items = await queue();
+      expect(items, hasLength(1));
+      expect(items.single.operation, local.OutboxOperation.insert);
+      expect(items.single.userId, 'tec-1');
+      expect(jsonDecode(items.single.payload), {
+        'id': id,
+        'order_id': 'o1',
+        'signer_name': 'Carlos Menezes',
+        'storage_path': 'signatures/o1.png',
+        'signed_at': _now.toIso8601String(),
+      });
+
+      final op = const OutboxMapper().toRemote(items.single);
+      expect(op.table, 'signatures');
+      expect(op.data['signer_name'], 'Carlos Menezes');
+    });
+
+    test('refazer antes do envio troca a fila em vez de somar', () async {
+      await repository.save(
+        'o1',
+        signerName: 'Ana',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+      final later = _now.add(const Duration(minutes: 2));
+      await repository.save(
+        'o1',
+        signerName: 'Carlos Menezes',
+        png: Uint8List.fromList([1, 2, 3]),
+        signedAt: later,
+        actorId: 'tec-1',
+      );
+
+      final items = await queue();
+      expect(items, hasLength(1));
+      final payload = jsonDecode(items.single.payload) as Map<String, dynamic>;
+      expect(payload['signer_name'], 'Carlos Menezes');
+      expect(payload['signed_at'], later.toIso8601String());
+      expect((await repository.find('o1'))?.signerName, 'Carlos Menezes');
+      expect(images.files['/docs/signatures/o1.png'], [1, 2, 3]);
+    });
+
+    test('depois do envio da linha a assinatura conta como enviada', () async {
+      await repository.save(
+        'o1',
+        signerName: 'Ana',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+      expect((await repository.find('o1'))?.sent, isFalse);
+      await db.outboxDao.markDoneAndSynced((await queue()).single, _now);
+
+      expect((await repository.find('o1'))?.sent, isTrue);
+      await expectLater(
+        repository.watch('o1'),
+        emits(isA<OrderSignature>().having((s) => s.sent, 'sent', isTrue)),
+      );
+    });
+
+    test('falha ao gravar o PNG não deixa linha nem fila', () async {
+      images.fail = true;
+      await expectLater(
+        repository.save(
+          'o1',
+          signerName: 'Ana',
+          png: _png,
+          signedAt: _now,
+          actorId: 'tec-1',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await repository.find('o1'), isNull);
+      expect(await queue(), isEmpty);
+    });
+
+    test('ordem apagada leva a assinatura e marca o PNG como órfão', () async {
+      await repository.save(
+        'o1',
+        signerName: 'Ana',
+        png: _png,
+        signedAt: _now,
+        actorId: 'tec-1',
+      );
+      await db.customStatement(
+        "DELETE FROM maintenance_orders WHERE id = 'o1'",
+      );
+
+      expect(await repository.find('o1'), isNull);
+      final orphans = await db.photosDao.listOrphanFiles();
+      expect(orphans.map((o) => o.path), ['/docs/signatures/o1.png']);
+    });
+  });
+
+  test(
+    'DocumentsSignatureImageStore grava em signatures/<ordem>.png',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('kym_signature');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = DocumentsSignatureImageStore(documents: () async => dir);
+
+      final path = await store.save('o1', _png);
+      await store.save('o1', Uint8List.fromList([9]));
+
+      expect(
+        path,
+        endsWith(
+          '${Platform.pathSeparator}signatures'
+          '${Platform.pathSeparator}o1.png',
+        ),
+      );
+      expect(await File(path).readAsBytes(), [9]);
+    },
+  );
+
+  test(
+    'migração da v7 para a v8 cria as assinaturas sem perder dados',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('kym_migration');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/kym.sqlite');
+
+      final v7 = local.AppDatabase.forTesting(NativeDatabase(file));
+      await v7.storesDao.upsert(
+        local.StoresCompanion.insert(id: 's1', name: 'Loja', qrToken: 'q'),
+      );
+      await v7.customStatement('DROP TRIGGER signatures_orphan_file');
+      await v7.customStatement('DROP TABLE signatures');
+      await v7.customStatement('PRAGMA user_version = 7');
+      await v7.close();
+
+      final v8 = local.AppDatabase.forTesting(NativeDatabase(file));
+      addTearDown(v8.close);
+
+      expect((await v8.storesDao.findById('s1'))?.name, 'Loja');
+      expect(await v8.signaturesDao.findByOrder('o1'), isNull);
+      final triggers = await v8
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+            "AND name = 'signatures_orphan_file'",
+          )
+          .get();
+      expect(triggers, hasLength(1));
+    },
+  );
+}
