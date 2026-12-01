@@ -169,30 +169,35 @@ class _Header extends StatelessWidget {
         ? role
         : '$role · ${DashboardTexts.visitsToday(visits)}';
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  'Olá, ${user.split(' ').first}',
-                  style: AppTextStyles.screenTitle,
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    'Olá, ${user.split(' ').first}',
+                    style: AppTextStyles.screenTitle,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(subtitle, style: AppTextStyles.metadata),
-            ],
+                const SizedBox(height: 2),
+                Text(subtitle, style: AppTextStyles.metadata),
+              ],
+            ),
           ),
-        ),
-        if (syncIndicator != null) ...[
-          const SizedBox(width: 12),
-          syncIndicator!,
+          if (syncIndicator case final indicator?) ...[
+            const SizedBox(width: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+              child: indicator,
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
