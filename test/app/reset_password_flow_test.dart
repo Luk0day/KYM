@@ -1,8 +1,10 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kym/app/app.dart';
 import 'package:kym/app/app_module.dart';
+import 'package:kym/app/database/app_database.dart';
 import 'package:kym/modules/auth/domain/errors/auth_failure.dart';
 import 'package:kym/modules/auth/infra/datasources/fake_auth_datasource.dart';
 import 'package:kym/modules/auth/presenter/pages/forgot_password_page.dart';
@@ -21,9 +23,14 @@ Future<void> _pumpApp(
   addTearDown(tester.view.reset);
 
   _dataSource = FakeAuthDataSource(latency: Duration.zero);
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  addTearDown(db.close);
   await tester.pumpWidget(
     ModularApp(
-      module: AppModule(authDataSourceFactory: () => _dataSource),
+      module: AppModule(
+        authDataSourceFactory: () => _dataSource,
+        databaseFactory: () => db,
+      ),
       child: const KymApp(),
     ),
   );
@@ -124,6 +131,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(LoginPage), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
   });
 
   testWidgets('senha curta e confirmação diferente não são enviadas', (

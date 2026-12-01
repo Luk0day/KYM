@@ -3,14 +3,17 @@ name: Quality CI
 on:
   push:
   pull_request:
+  # Cobertura sob demanda (Actions > Quality CI > Run workflow).
+  workflow_dispatch:
 
 jobs:
   quality:
     name: Code Quality and Tests
     runs-on: ubuntu-latest
-    # Uma execução normal leva uns 3 min. Sem limite, um travamento só é
-    # cancelado pelo GitHub depois de 6 h. Cabe os testes e a cobertura.
-    timeout-minutes: 30
+    # Uma execução normal leva uns 3 min (o pior caso medido, 3,5 min), e com
+    # a nova tentativa do download do SQLite chega a uns 5. Sem limite, um
+    # travamento só é cancelado pelo GitHub depois de 6 h.
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -23,6 +26,17 @@ jobs:
           # versão fixa para o CI não quebrar quando sair um Flutter novo
           flutter-version: 3.47.1
           cache: true
+
+      # O hook do pacote sqlite3 baixa o libsqlite3.so do GitHub a cada run, e
+      # às vezes o download chega corrompido ("Hash of downloaded file ...").
+      # Com o arquivo em cache, o hook confere o hash e o reaproveita sem
+      # baixar de novo.
+      - name: Cache SQLite native library
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/hooks_runner/shared/sqlite3
+          key: sqlite3-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: sqlite3-${{ runner.os }}-
 
       # o .env real não vai para o git; o modelo basta para analyze e test
       - name: Create .env from template
@@ -40,24 +54,72 @@ jobs:
         run: flutter analyze
 
       # Os testes decidem se o CI passa, e rodam sem cobertura: a coleta de
-      # cobertura às vezes derruba o flutter_tester (segmentation fault) em
-      # testes com SQLite nativo, e aí o flutter test fica esperando para
-      # sempre, mesmo com todos os testes passando.
+      # cobertura derruba o flutter_tester (segmentation fault) em testes com
+      # SQLite nativo, e aí o flutter test fica esperando para sempre.
+      # Levam 1 a 1,5 min. Se o download do SQLite vier corrompido (só sem
+      # cache), roda de novo uma vez; qualquer outra falha reprova na hora.
       - name: Run tests
-        timeout-minutes: 10
-        run: flutter test
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set +e
+          flutter test 2>&1 | tee test-output.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ] && grep -q "Hash of downloaded file" test-output.log; then
+            echo "::warning::Download do SQLite corrompido; rodando os testes de novo."
+            flutter test
+            status=$?
+          fi
+          exit "$status"
 
-      # A cobertura roda à parte e não reprova o CI: se o flutter_tester cair,
-      # o relatório pode não sair, mas os testes já passaram no passo acima.
+  # Só sob demanda (Actions > Quality CI > Run workflow) e sem reprovar. Com a
+  # coleta de cobertura, o flutter_tester cai (segmentation fault) ao fechar
+  # arquivos de teste que usam SQLite nativo, mesmo com todos os testes
+  # passando, e o flutter test fica esperando até o timeout, sem gerar o
+  # relatório. Acontecia em quase toda run e gastava 10 min de cada uma;
+  # rodar um arquivo por vez (--concurrency=1) não resolve.
+  coverage:
+    name: Coverage
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.1
+          cache: true
+
+      - name: Cache SQLite native library
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/hooks_runner/shared/sqlite3
+          key: sqlite3-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: sqlite3-${{ runner.os }}-
+
+      - name: Create .env from template
+        run: cp .env.example .env
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Drift code
+        run: dart run build_runner build --delete-conflicting-outputs
+
       - name: Collect coverage
         id: coverage
         continue-on-error: true
-        timeout-minutes: 12
-        run: timeout 10m flutter test --coverage
+        timeout-minutes: 10
+        run: timeout 9m flutter test --coverage
 
       - name: Warn when coverage is missing
         if: steps.coverage.outcome == 'failure'
-        run: echo "::warning::A coleta de cobertura falhou ou travou; os testes passaram no passo Run tests."
+        run: echo "::warning::A coleta de cobertura falhou ou travou; os testes são conferidos no job Code Quality and Tests."
 
       - name: Upload coverage report
         if: hashFiles('coverage/lcov.info') != ''
