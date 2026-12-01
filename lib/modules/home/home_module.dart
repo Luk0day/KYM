@@ -33,6 +33,8 @@ import '../stores/presenter/controllers/store_detail_controller.dart';
 import '../stores/presenter/controllers/stores_controller.dart';
 import '../stores/presenter/pages/store_detail_page.dart';
 import '../stores/presenter/pages/stores_page.dart';
+import '../sync/presenter/controllers/sync_status_controller.dart';
+import '../sync/presenter/widgets/sync_status_badge.dart';
 import '../technicians/domain/usecases/list_store_technicians.dart';
 import 'home_routes.dart';
 import 'presenter/pages/shell_page.dart';
@@ -84,6 +86,11 @@ class HomeModule extends Module {
       SnackBar(content: Text('Preventiva agendada para ${formatDate(when)}.')),
     );
   }
+
+  /// Indicador global de sincronização (B21), no topo do Painel, das Lojas e
+  /// do Perfil.
+  static Widget _syncBadge() =>
+      SyncStatusBadge(controller: inject<SyncStatusController>());
 
   static String? _authGuard(RouteState state) =>
       _currentRole() == null ? AuthRoutes.login : null;
@@ -184,6 +191,7 @@ class HomeModule extends Module {
               return TabPlaceholderPage(
                 title: 'Olá, ${name.split(' ').first}',
                 subtitle: user?.role.label,
+                action: _syncBadge(),
               );
             },
           )
@@ -198,6 +206,7 @@ class HomeModule extends Module {
               controller: context.read<StoresController>(),
               onStoreSelected: (store) =>
                   context.pushNamed(HomeRoutes.loja(store.id)),
+              syncIndicator: _syncBadge(),
             ),
           )
           ..route(
@@ -245,6 +254,7 @@ class HomeModule extends Module {
             child: (context, _) => TabPlaceholderPage(
               title: 'Perfil',
               subtitle: 'Configurações operacionais e conta',
+              action: _syncBadge(),
               children: [
                 KymButton(
                   label: 'Sair da conta',
